@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const { authenticate, requireRoles, requirePermission, isWarehouseScoped } = require('../middleware/auth');
 const { generateNextCode, getSetting } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
+const { notifyExpenseRecorded } = require('../utils/mailer');
 
 const router = express.Router();
 
@@ -180,7 +181,7 @@ router.get('/categories', authenticate, async (req, res) => {
   }
 });
 
-router.post('/categories', authenticate, requireRoles('owner'), async (req, res) => {
+router.post('/categories', authenticate, requirePermission('mod:settings_expense_categories', 'owner'), async (req, res) => {
   try {
     const { code, name, expense_scope } = req.body;
     if (!code || !name) {
@@ -200,7 +201,7 @@ router.post('/categories', authenticate, requireRoles('owner'), async (req, res)
   }
 });
 
-router.delete('/categories/:id', authenticate, requireRoles('owner'), async (req, res) => {
+router.delete('/categories/:id', authenticate, requirePermission('mod:settings_expense_categories', 'owner'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     await pool.query('DELETE FROM expense_categories WHERE id = ?', [id]);
@@ -269,7 +270,7 @@ router.get('/', authenticate, async (req, res) => {
   }
 });
 
-router.post('/', authenticate, async (req, res) => {
+router.post('/', authenticate, requirePermission(['mod:expenses_purchase', 'mod:expenses_export'], 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   try {
     const {
       category_id, location_id, po_id, transfer_id,
@@ -310,6 +311,7 @@ router.post('/', authenticate, async (req, res) => {
     );
 
     await recordAudit(req.user, 'EXPENSE_CREATED', 'expense', result.insertId, `${expNumber}: ${amount} ${currency || 'INR'}`);
+    notifyExpenseRecorded(result.insertId, req.user.name);
     res.status(201).json({ id: result.insertId, expense_number: expNumber, message: 'Expense recorded' });
   } catch (err) {
     res.status(500).json({ message: 'Failed to create expense', error: err.message });

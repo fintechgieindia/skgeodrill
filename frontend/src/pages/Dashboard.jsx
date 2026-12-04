@@ -11,7 +11,7 @@ import StatusBadge from '../components/StatusBadge';
 import { formatINR, formatDate, formatCurrency } from '../utils/format';
 
 export default function Dashboard() {
-  const { isWarehouseManager, user, refreshBadges } = useAuth();
+  const { isWarehouseManager, user, company, refreshBadges } = useAuth();
   const [locations, setLocations] = useState([]);
   const [categories, setCategories] = useState([]);
   const [models, setModels] = useState([]);
@@ -76,7 +76,7 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900">
-              {isWarehouseManager ? `${user?.location_name} Dashboard` : 'SK Gro Drill — Global Operations Dashboard'}
+              {isWarehouseManager ? `${user?.location_name} Dashboard` : `${company?.company_name || 'SK Gro Drill'} — Global Operations Dashboard`}
             </h1>
             <p className="text-xs text-slate-500">
               {isWarehouseManager
@@ -209,7 +209,9 @@ export default function Dashboard() {
 
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">What Needs to Buy</span>
+            <span className="text-xs font-semibold text-slate-500">
+              {isWarehouseManager ? 'Low Stock Alerts' : 'What Needs to Buy'}
+            </span>
             <div className="p-2 rounded-lg bg-rose-50 text-rose-600"><AlertTriangle className="w-4 h-4" /></div>
           </div>
           <div className="text-2xl font-bold text-rose-600 mt-2">{Number(kpis.low_stock_alerts_count || 0)}</div>
@@ -311,7 +313,9 @@ export default function Dashboard() {
           <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-500" />
-              <h2 className="text-sm font-bold text-slate-900">What Needs to Buy (Low Stock & Demand)</h2>
+              <h2 className="text-sm font-bold text-slate-900">
+                {isWarehouseManager ? 'Low Stock Alerts (Warehouse Stock)' : 'What Needs to Buy (Low Stock & Demand)'}
+              </h2>
             </div>
             <Link to="/reorder-alerts" className="text-xs font-semibold text-blue-600 hover:underline">See All →</Link>
           </div>
@@ -330,7 +334,7 @@ export default function Dashboard() {
                   </div>
                   <div className="text-right">
                     <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 font-bold border border-rose-200">
-                      Buy +{a.suggested_buy_qty || Math.max(1, a.min_stock_level - a.available_qty)}
+                      {isWarehouseManager ? 'Need' : 'Buy'} +{a.suggested_buy_qty || Math.max(1, a.min_stock_level - a.available_qty)}
                     </span>
                   </div>
                 </div>

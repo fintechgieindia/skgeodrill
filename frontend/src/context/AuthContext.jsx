@@ -2,12 +2,42 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import api from '../api/client';
 import { hasGlobalDataScope, hasModuleAccess } from '../utils/permissions';
 
-const AuthContext = createContext(null);
+const AuthContext = import.meta.hot?.data?.AuthContext || createContext(null);
+if (import.meta.hot) {
+  import.meta.hot.data.AuthContext = AuthContext;
+}
+
+const DEFAULT_COMPANY = {
+  company_name: 'SK Gro Drill',
+  short_name: 'SK',
+  tagline: 'Vehicle & Export ERP',
+  logo_data: null,
+  email: '',
+  phone: '',
+  website: '',
+  gst_number: '',
+  address: '',
+  city: '',
+  state: '',
+  country: 'India',
+  postal_code: '',
+  sidebar_color: '#0F172A',
+  sidebar_accent_color: '#2563EB',
+  header_color: '#FFFFFF'
+};
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     const saved = localStorage.getItem('di_user');
     return saved ? JSON.parse(saved) : null;
+  });
+  const [company, setCompany] = useState(() => {
+    try {
+      const saved = localStorage.getItem('di_company');
+      return saved ? { ...DEFAULT_COMPANY, ...JSON.parse(saved) } : DEFAULT_COMPANY;
+    } catch {
+      return DEFAULT_COMPANY;
+    }
   });
   const [loading, setLoading] = useState(true);
   const [badges, setBadges] = useState({
@@ -52,8 +82,44 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const updateUser = (nextUser) => {
+    setUser(nextUser);
+    if (nextUser) {
+      localStorage.setItem('di_user', JSON.stringify(nextUser));
+    } else {
+      localStorage.removeItem('di_user');
+    }
+  };
+
+  const applyCompany = (nextCompany) => {
+    const merged = { ...DEFAULT_COMPANY, ...(nextCompany || {}) };
+    setCompany(merged);
+    try {
+      localStorage.setItem('di_company', JSON.stringify(merged));
+    } catch {
+      // ignore storage quota errors for large logos
+    }
+    const brandName = merged.company_name || 'SK Gro Drill';
+    const sub = merged.tagline || 'Global Vehicle & Parts Export Management';
+    document.title = `${brandName} — ${sub}`;
+    return merged;
+  };
+
+  const refreshCompany = async () => {
+    try {
+      const res = await api.get('/settings/company');
+      if (res.data?.company) {
+        return applyCompany(res.data.company);
+      }
+    } catch {
+      // keep cached/default company info
+    }
+    return company;
+  };
+
   useEffect(() => {
     refreshUser();
+    refreshCompany();
   }, []);
 
   useEffect(() => {
@@ -86,6 +152,10 @@ export function AuthProvider({ children }) {
     <AuthContext.Provider
       value={{
         user,
+        updateUser,
+        company,
+        updateCompany: applyCompany,
+        refreshCompany,
         loading,
         badges,
         refreshBadges,

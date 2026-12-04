@@ -9,7 +9,7 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login } = useAuth();
+  const { login, company } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -30,10 +30,18 @@ export default function Login() {
     <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-stone-200 p-8">
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center mb-3 shadow-md">
-            <Truck className="w-6 h-6 text-white" />
-          </div>
-          <h1 className="text-xl font-bold text-slate-900">SK Gro Drill</h1>
+          {company?.logo_data ? (
+            <img
+              src={company.logo_data}
+              alt={company.company_name || 'Company Logo'}
+              className="w-14 h-14 rounded-xl object-contain bg-white border border-slate-200 p-1 mb-3 shadow-sm"
+            />
+          ) : (
+            <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center mb-3 shadow-md">
+              <Truck className="w-6 h-6 text-white" />
+            </div>
+          )}
+          <h1 className="text-xl font-bold text-slate-900">{company?.company_name || 'SK Gro Drill'}</h1>
           <p className="text-sm text-slate-500 mt-1">Sign In</p>
         </div>
 

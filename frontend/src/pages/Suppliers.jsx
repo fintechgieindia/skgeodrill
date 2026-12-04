@@ -1,12 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { Building2, Plus, Edit2, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Building2, Plus, Edit2, Trash2, Search, X } from 'lucide-react';
 import api from '../api/client';
 import Modal from '../components/Modal';
+import { CountrySelect, applyCountryPhoneCode, normalizeOptionalPhone } from '../components/QuickAddModals';
 
-const EMPTY = { code: '', name: '', contact_person: '', email: '', phone: '', country: 'India', city: '', currency: 'INR', lead_time_days: 14 };
+const EMPTY = { code: '', name: '', contact_person: '', email: '', phone: '+91 ', country: 'India', city: '', currency: 'INR', lead_time_days: 14 };
 
 export default function Suppliers() {
   const [suppliers, setSuppliers] = useState([]);
+  const [search, setSearch] = useState('');
+  const [countryFilter, setCountryFilter] = useState('');
+  const [currencyFilter, setCurrencyFilter] = useState('');
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
@@ -17,6 +21,28 @@ export default function Suppliers() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const countries = useMemo(
+    () => [...new Set(suppliers.map((s) => s.country).filter(Boolean))].sort(),
+    [suppliers]
+  );
+
+  const currencies = useMemo(
+    () => [...new Set(suppliers.map((s) => s.currency).filter(Boolean))].sort(),
+    [suppliers]
+  );
+
+  const filteredSuppliers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return suppliers.filter((s) => {
+      if (countryFilter && s.country !== countryFilter) return false;
+      if (currencyFilter && s.currency !== currencyFilter) return false;
+      if (!q) return true;
+      return [s.code, s.name, s.contact_person, s.phone, s.email, s.city, s.country]
+        .filter(Boolean)
+        .some((val) => String(val).toLowerCase().includes(q));
+    });
+  }, [suppliers, search, countryFilter, currencyFilter]);
 
   const openNew = () => {
     setEditing(null);
@@ -43,10 +69,11 @@ export default function Suppliers() {
   const handleSave = async (e) => {
     e.preventDefault();
     try {
+      const payload = { ...form, phone: normalizeOptionalPhone(form.phone) };
       if (editing) {
-        await api.put(`/suppliers/${editing.id}`, form);
+        await api.put(`/suppliers/${editing.id}`, payload);
       } else {
-        await api.post('/suppliers', form);
+        await api.post('/suppliers', payload);
       }
       setOpen(false);
       setEditing(null);
@@ -75,11 +102,58 @@ export default function Suppliers() {
         </button>
       </div>
 
+      {/* Search & Filters */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
+        <div className="relative lg:col-span-2">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search code, supplier name, contact, phone or email..."
+            className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg"
+          />
+        </div>
+        <select
+          value={countryFilter}
+          onChange={(e) => setCountryFilter(e.target.value)}
+          className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+        >
+          <option value="">All Countries</option>
+          {countries.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
+        <div className="flex items-center gap-2">
+          <select
+            value={currencyFilter}
+            onChange={(e) => setCurrencyFilter(e.target.value)}
+            className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+          >
+            <option value="">All Currencies</option>
+            {currencies.map((cur) => (
+              <option key={cur} value={cur}>{cur}</option>
+            ))}
+          </select>
+          {(search || countryFilter || currencyFilter) && (
+            <button
+              type="button"
+              onClick={() => { setSearch(''); setCountryFilter(''); setCurrencyFilter(''); }}
+              className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-300 rounded-lg"
+              title="Reset Filters"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                <th className="px-4 py-3 text-center w-14">S.No</th>
                 <th className="px-4 py-3">Code</th>
                 <th className="px-4 py-3">Supplier Name</th>
                 <th className="px-4 py-3">Contact Person</th>
@@ -93,8 +167,15 @@ export default function Suppliers() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {suppliers.map((s) => (
+              {filteredSuppliers.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
+                    No suppliers match the selected filters.
+                  </td>
+                </tr>
+              ) : filteredSuppliers.map((s, idx) => (
                 <tr key={s.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-3 text-center font-semibold text-slate-500">{idx + 1}</td>
                   <td className="px-4 py-3 font-mono font-semibold text-blue-700">{s.code}</td>
                   <td className="px-4 py-3 font-semibold text-slate-900">{s.name}</td>
                   <td className="px-4 py-3">{s.contact_person || '—'}</td>
@@ -157,13 +238,20 @@ export default function Suppliers() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
               <input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
             </div>
+            <CountrySelect
+              value={form.country}
+              onChange={(country, autoCurrency, autoPhoneCode) =>
+                setForm((f) => ({
+                  ...f,
+                  country,
+                  currency: autoCurrency || f.currency,
+                  phone: applyCountryPhoneCode(f.phone, autoPhoneCode)
+                }))
+              }
+            />
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Country</label>
-              <input value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Currency</label>
-              <input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Currency <span className="font-normal text-slate-400">(Auto)</span></label>
+              <input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value.toUpperCase() }))} className="w-full px-3 py-2 text-sm border rounded-lg uppercase" placeholder="INR / GHS / USD" />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Lead Time (Days)</label>

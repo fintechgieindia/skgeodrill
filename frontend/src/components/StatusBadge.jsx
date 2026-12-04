@@ -19,6 +19,11 @@ const STATUS_STYLES = {
   deployed_mining: 'bg-purple-50 text-purple-700 border-purple-200',
   maintenance: 'bg-amber-50 text-amber-700 border-amber-200',
   damaged: 'bg-rose-50 text-rose-700 border-rose-200',
+  // Stock ledger movement types
+  po_receipt: 'bg-blue-50 text-blue-700 border-blue-200',
+  transfer_in: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  transfer_out: 'bg-amber-50 text-amber-800 border-amber-200',
+  adjustment: 'bg-purple-50 text-purple-700 border-purple-200',
   // Priority / category
   urgent: 'bg-rose-50 text-rose-700 border-rose-200',
   normal: 'bg-slate-100 text-slate-700 border-slate-200',

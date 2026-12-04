@@ -70,10 +70,83 @@ function buildPartialUpdate(body, fieldTypes) {
   return { clauses, values };
 }
 
+function parseTrailingSeries(values, defaultPrefix, defaultWidth = 3) {
+  const clean = values.filter((v) => v && !String(v).includes('-OPEN-') && !String(v).includes('-PO-'));
+  let prefix = defaultPrefix;
+  let width = defaultWidth;
+  let maxNum = 0;
+
+  for (const val of clean) {
+    const m = String(val).trim().match(/^(.*?)(\d+)$/);
+    if (m) {
+      prefix = m[1];
+      width = m[2].length;
+      break;
+    }
+  }
+
+  for (const val of clean) {
+    const str = String(val).trim();
+    if (str.startsWith(prefix)) {
+      const tail = str.slice(prefix.length);
+      if (/^\d+$/.test(tail)) {
+        const n = parseInt(tail, 10);
+        if (n > maxNum) maxNum = n;
+        if (tail.length > width) width = tail.length;
+      }
+    }
+  }
+
+  return { prefix, width, maxNum };
+}
+
+/**
+ * Generates sequential chassis_no and serial_no values continuing from existing units of a product.
+ */
+async function generateNextVehicleUnits(conn, productId, sku, count, providedSerials = []) {
+  const [existing] = await conn.query(
+    'SELECT chassis_no, serial_no FROM vehicle_units WHERE product_id = ? ORDER BY id DESC',
+    [productId]
+  );
+  const [allChassisRows] = await conn.query('SELECT chassis_no FROM vehicle_units');
+  const usedChassis = new Set(allChassisRows.map((r) => String(r.chassis_no)));
+  const usedSerials = new Set(existing.map((r) => r.serial_no).filter(Boolean).map(String));
+
+  const baseSku = String(sku || `VEH-${productId}`).replace(/^VEH-/i, '').replace(/[^A-Za-z0-9]/g, '');
+  const chassisSeries = parseTrailingSeries(existing.map((r) => r.chassis_no), `${baseSku}-`, 3);
+  const serialSeries = parseTrailingSeries(existing.map((r) => r.serial_no), `SN-${baseSku}-`, 3);
+
+  const results = [];
+  let nextChassisNum = chassisSeries.maxNum;
+  let nextSerialNum = serialSeries.maxNum;
+
+  for (let i = 0; i < count; i++) {
+    let chassisNo = providedSerials[i] ? String(providedSerials[i]).trim() : '';
+    if (!chassisNo) {
+      do {
+        nextChassisNum += 1;
+        chassisNo = `${chassisSeries.prefix}${String(nextChassisNum).padStart(chassisSeries.width, '0')}`;
+      } while (usedChassis.has(chassisNo));
+    }
+    usedChassis.add(chassisNo);
+
+    let serialNo;
+    do {
+      nextSerialNum += 1;
+      serialNo = `${serialSeries.prefix}${String(nextSerialNum).padStart(serialSeries.width, '0')}`;
+    } while (usedSerials.has(serialNo));
+    usedSerials.add(serialNo);
+    results.push({ chassisNo, serialNo });
+  }
+
+  return results;
+}
+
 module.exports = {
   generateNextCode,
   getSetting,
   ensureStockRow,
   logStockMovement,
-  buildPartialUpdate
+  buildPartialUpdate,
+  generateNextVehicleUnits
 };

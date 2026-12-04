@@ -566,15 +566,153 @@ export function ManageExpenseScopesModal(props) {
   );
 }
 
+export function TransportModeSelect(props) {
+  return (
+    <DynamicLookupSelect
+      {...props}
+      endpoint="/transfers/transport-modes"
+      dataKey="modes"
+      label={props.label || 'Transport Mode'}
+      addLabel="+ New Mode"
+      placeholder="e.g. Courier / Express"
+      defaults={[
+        { id: 1, code: 'sea', name: 'Sea Freight' },
+        { id: 2, code: 'air', name: 'Air Cargo' },
+        { id: 3, code: 'road', name: 'Road Transport' },
+        { id: 4, code: 'rail', name: 'Rail' }
+      ]}
+    />
+  );
+}
+
+export function ManageTransportModesModal(props) {
+  return (
+    <ManageLookupModal
+      {...props}
+      endpoint="/transfers/transport-modes"
+      dataKey="modes"
+      title="Manage Transport Modes"
+      placeholder="New Mode Name (e.g. Courier / Express)"
+    />
+  );
+}
+
+export const COUNTRY_CURRENCIES = [
+  { country: 'India', currency: 'INR', phoneCode: '+91' },
+  { country: 'Ghana', currency: 'GHS', phoneCode: '+233' },
+  { country: 'United Arab Emirates', currency: 'AED', phoneCode: '+971' },
+  { country: 'South Africa', currency: 'ZAR', phoneCode: '+27' },
+  { country: 'Zambia', currency: 'ZMW', phoneCode: '+260' },
+  { country: 'Australia', currency: 'AUD', phoneCode: '+61' },
+  { country: 'Indonesia', currency: 'IDR', phoneCode: '+62' },
+  { country: 'Kenya', currency: 'KES', phoneCode: '+254' },
+  { country: 'Tanzania', currency: 'TZS', phoneCode: '+255' },
+  { country: 'Uganda', currency: 'UGX', phoneCode: '+256' },
+  { country: 'Nigeria', currency: 'NGN', phoneCode: '+234' },
+  { country: 'Ethiopia', currency: 'ETB', phoneCode: '+251' },
+  { country: 'Botswana', currency: 'BWP', phoneCode: '+267' },
+  { country: 'Namibia', currency: 'NAD', phoneCode: '+264' },
+  { country: 'Mozambique', currency: 'MZN', phoneCode: '+258' },
+  { country: 'DR Congo', currency: 'CDF', phoneCode: '+243' },
+  { country: 'Mali', currency: 'XOF', phoneCode: '+223' },
+  { country: 'Burkina Faso', currency: 'XOF', phoneCode: '+226' },
+  { country: 'Senegal', currency: 'XOF', phoneCode: '+221' },
+  { country: 'Ivory Coast', currency: 'XOF', phoneCode: '+225' },
+  { country: 'Guinea', currency: 'GNF', phoneCode: '+224' },
+  { country: 'Egypt', currency: 'EGP', phoneCode: '+20' },
+  { country: 'Morocco', currency: 'MAD', phoneCode: '+212' },
+  { country: 'Saudi Arabia', currency: 'SAR', phoneCode: '+966' },
+  { country: 'Qatar', currency: 'QAR', phoneCode: '+974' },
+  { country: 'Oman', currency: 'OMR', phoneCode: '+968' },
+  { country: 'Kuwait', currency: 'KWD', phoneCode: '+965' },
+  { country: 'Bahrain', currency: 'BHD', phoneCode: '+973' },
+  { country: 'United States', currency: 'USD', phoneCode: '+1' },
+  { country: 'Canada', currency: 'CAD', phoneCode: '+1' },
+  { country: 'United Kingdom', currency: 'GBP', phoneCode: '+44' },
+  { country: 'Germany', currency: 'EUR', phoneCode: '+49' },
+  { country: 'France', currency: 'EUR', phoneCode: '+33' },
+  { country: 'Italy', currency: 'EUR', phoneCode: '+39' },
+  { country: 'Netherlands', currency: 'EUR', phoneCode: '+31' },
+  { country: 'Spain', currency: 'EUR', phoneCode: '+34' },
+  { country: 'Switzerland', currency: 'CHF', phoneCode: '+41' },
+  { country: 'China', currency: 'CNY', phoneCode: '+86' },
+  { country: 'Japan', currency: 'JPY', phoneCode: '+81' },
+  { country: 'South Korea', currency: 'KRW', phoneCode: '+82' },
+  { country: 'Singapore', currency: 'SGD', phoneCode: '+65' },
+  { country: 'Malaysia', currency: 'MYR', phoneCode: '+60' },
+  { country: 'Thailand', currency: 'THB', phoneCode: '+66' },
+  { country: 'Philippines', currency: 'PHP', phoneCode: '+63' },
+  { country: 'Vietnam', currency: 'VND', phoneCode: '+84' },
+  { country: 'New Zealand', currency: 'NZD', phoneCode: '+64' },
+  { country: 'Brazil', currency: 'BRL', phoneCode: '+55' },
+  { country: 'Chile', currency: 'CLP', phoneCode: '+56' },
+  { country: 'Peru', currency: 'PEN', phoneCode: '+51' },
+  { country: 'Mexico', currency: 'MXN', phoneCode: '+52' },
+  { country: 'Turkey', currency: 'TRY', phoneCode: '+90' },
+  { country: 'Russia', currency: 'RUB', phoneCode: '+7' },
+  { country: 'Sri Lanka', currency: 'LKR', phoneCode: '+94' },
+  { country: 'Bangladesh', currency: 'BDT', phoneCode: '+880' },
+  { country: 'Nepal', currency: 'NPR', phoneCode: '+977' }
+];
+
+export function applyCountryPhoneCode(currentPhone, nextCode) {
+  if (!nextCode) return currentPhone || '';
+  const trimmed = String(currentPhone || '').trim();
+  if (!trimmed) return `${nextCode} `;
+  const withoutOldCode = trimmed.replace(/^\+\d{1,4}[\s-]*/, '');
+  return withoutOldCode ? `${nextCode} ${withoutOldCode}` : `${nextCode} `;
+}
+
+export function normalizeOptionalPhone(phone) {
+  const trimmed = String(phone || '').trim();
+  return /^\+\d{1,4}$/.test(trimmed) ? '' : trimmed;
+}
+
+export function CountrySelect({ value, onChange, required = false, label = 'Country' }) {
+  const hasCustom = !!value && !COUNTRY_CURRENCIES.some((c) => c.country.toLowerCase() === String(value).toLowerCase());
+  return (
+    <div>
+      <label className="block text-xs font-semibold text-slate-700 mb-1">{label}{required ? ' *' : ''}</label>
+      <select
+        required={required}
+        value={value || ''}
+        onChange={(e) => {
+          const picked = e.target.value;
+          const match = COUNTRY_CURRENCIES.find((c) => c.country === picked);
+          onChange(picked, match ? match.currency : '', match ? match.phoneCode : '');
+        }}
+        className="w-full px-3 py-2 text-sm border rounded-lg bg-white"
+      >
+        <option value="">Select Country</option>
+        {hasCustom && <option value={value}>{value}</option>}
+        {COUNTRY_CURRENCIES.map((c) => (
+          <option key={c.country} value={c.country}>
+            {c.country} ({c.currency} • {c.phoneCode})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export function QuickLocationModal({ open, onClose, defaultType = 'warehouse', onCreated }) {
   const [form, setForm] = useState({
     code: '', name: '', type: defaultType, country: '', city: '', currency: 'USD', manager_name: '', phone: ''
   });
 
+  useEffect(() => {
+    if (open) {
+      setForm((f) => ({ ...f, type: defaultType }));
+    }
+  }, [open, defaultType]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const res = await api.post('/settings/locations', form);
+      const res = await api.post('/settings/locations', {
+        ...form,
+        phone: normalizeOptionalPhone(form.phone)
+      });
       const createdId = res.data.id;
       setForm({ code: '', name: '', type: defaultType, country: '', city: '', currency: 'USD', manager_name: '', phone: '' });
       onClose();
@@ -600,17 +738,24 @@ export function QuickLocationModal({ open, onClose, defaultType = 'warehouse', o
             <label className="block text-xs font-semibold mb-1">Location Name *</label>
             <input required value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
           </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Country</label>
-            <input value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
-          </div>
+          <CountrySelect
+            value={form.country}
+            onChange={(country, autoCurrency, autoPhoneCode) =>
+              setForm((f) => ({
+                ...f,
+                country,
+                currency: autoCurrency || f.currency,
+                phone: applyCountryPhoneCode(f.phone, autoPhoneCode)
+              }))
+            }
+          />
           <div>
             <label className="block text-xs font-semibold mb-1">City</label>
             <input value={form.city} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
           </div>
           <div>
-            <label className="block text-xs font-semibold mb-1">Currency</label>
-            <input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
+            <label className="block text-xs font-semibold mb-1">Currency <span className="font-normal text-slate-400">(Auto)</span></label>
+            <input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value.toUpperCase() }))} className="w-full px-3 py-2 text-sm border rounded-lg uppercase" placeholder="INR / GHS / USD" />
           </div>
           <div>
             <label className="block text-xs font-semibold mb-1">Manager</label>
@@ -702,14 +847,17 @@ export function QuickProductModal({ open, onClose, onCreated }) {
 }
 
 export function QuickSupplierModal({ open, onClose, onCreated }) {
-  const [form, setForm] = useState({ code: '', name: '', contact_person: '', phone: '', email: '', country: 'India', currency: 'INR' });
+  const [form, setForm] = useState({ code: '', name: '', contact_person: '', phone: '+91 ', email: '', country: 'India', currency: 'INR' });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      const res = await api.post('/suppliers', form);
+      const res = await api.post('/suppliers', {
+        ...form,
+        phone: normalizeOptionalPhone(form.phone)
+      });
       const createdId = res.data.id;
-      setForm({ code: '', name: '', contact_person: '', phone: '', email: '', country: 'India', currency: 'INR' });
+      setForm({ code: '', name: '', contact_person: '', phone: '+91 ', email: '', country: 'India', currency: 'INR' });
       onClose();
       if (onCreated) onCreated(createdId);
     } catch (err) {
@@ -737,13 +885,20 @@ export function QuickSupplierModal({ open, onClose, onCreated }) {
             <label className="block text-xs font-semibold mb-1">Phone</label>
             <input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
           </div>
+          <CountrySelect
+            value={form.country}
+            onChange={(country, autoCurrency, autoPhoneCode) =>
+              setForm((f) => ({
+                ...f,
+                country,
+                currency: autoCurrency || f.currency,
+                phone: applyCountryPhoneCode(f.phone, autoPhoneCode)
+              }))
+            }
+          />
           <div>
-            <label className="block text-xs font-semibold mb-1">Country</label>
-            <input value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Currency</label>
-            <input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
+            <label className="block text-xs font-semibold mb-1">Currency <span className="font-normal text-slate-400">(Auto)</span></label>
+            <input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value.toUpperCase() }))} className="w-full px-3 py-2 text-sm border rounded-lg uppercase" placeholder="INR / GHS / USD" />
           </div>
         </div>
         <div className="flex justify-end gap-2 pt-2">

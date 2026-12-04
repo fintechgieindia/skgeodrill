@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
-import { MapPin, Users, Sliders, Tag, ShieldCheck, Plus, Save, Edit2, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { MapPin, Users, Sliders, Tag, ShieldCheck, Plus, Save, Edit2, Trash2, Building2, Upload, X, Mail, Eye, EyeOff, Send, CheckCircle2, Palette, RotateCcw, BellRing } from 'lucide-react';
 import api from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
-import { QuickLocationModal, LocationTypeSelect, ManageLocationTypesModal, ExpenseScopeSelect, ManageExpenseScopesModal } from '../components/QuickAddModals';
+import { QuickLocationModal, LocationTypeSelect, ManageLocationTypesModal, ExpenseScopeSelect, ManageExpenseScopesModal, CountrySelect, applyCountryPhoneCode, normalizeOptionalPhone } from '../components/QuickAddModals';
 import {
   MODULE_GROUPS,
   ALL_MODULE_KEYS,
@@ -11,7 +12,7 @@ import {
   getEffectiveModuleKeys,
   hasGlobalDataScope
 } from '../utils/permissions';
-import { formatDate } from '../utils/format';
+import { formatDate, isLightHexColor, normalizeHexInput } from '../utils/format';
 
 const EMPTY_LOCATION = { code: '', name: '', type: 'warehouse', country: '', city: '', currency: 'USD', manager_name: '', phone: '' };
 
@@ -50,10 +51,11 @@ export function LocationsSettings() {
   const handleSave = async (e) => {
     e.preventDefault();
     try {
+      const payload = { ...form, phone: normalizeOptionalPhone(form.phone) };
       if (editing) {
-        await api.put(`/settings/locations/${editing.id}`, form);
+        await api.put(`/settings/locations/${editing.id}`, payload);
       } else {
-        await api.post('/settings/locations', form);
+        await api.post('/settings/locations', payload);
       }
       setOpen(false);
       setEditing(null);
@@ -171,17 +173,24 @@ export function LocationsSettings() {
               <label className="block text-xs font-semibold mb-1">Location Name *</label>
               <input required value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" placeholder="e.g. Warehouse 1 - Dubai" />
             </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Country</label>
-              <input value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
-            </div>
+            <CountrySelect
+              value={form.country}
+              onChange={(country, autoCurrency, autoPhoneCode) =>
+                setForm((f) => ({
+                  ...f,
+                  country,
+                  currency: autoCurrency || f.currency,
+                  phone: applyCountryPhoneCode(f.phone, autoPhoneCode)
+                }))
+              }
+            />
             <div>
               <label className="block text-xs font-semibold mb-1">City</label>
               <input value={form.city} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Currency</label>
-              <input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
+              <label className="block text-xs font-semibold mb-1">Currency <span className="font-normal text-slate-400">(Auto)</span></label>
+              <input value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value.toUpperCase() }))} className="w-full px-3 py-2 text-sm border rounded-lg uppercase" placeholder="INR / GHS / USD" />
             </div>
             <div>
               <label className="block text-xs font-semibold mb-1">Manager Name</label>
@@ -599,8 +608,8 @@ export function UsersRolesSettings() {
               <input required value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Email *</label>
-              <input type="email" required disabled={!!editing} value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100" />
+              <label className="block text-xs font-semibold mb-1">Username / Email *</label>
+              <input type="email" required value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
             </div>
             <div>
               <label className="block text-xs font-semibold mb-1">{editing ? 'New Password (optional)' : 'Password *'}</label>
@@ -1003,12 +1012,1634 @@ export function AuditLogsSettings() {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
 
-      <ManageExpenseScopesModal
-        open={scopesOpen}
-        onClose={() => setScopesOpen(false)}
-        onChanged={load}
-      />
+const EMPTY_COMPANY_FORM = {
+  company_name: 'SK Gro Drill',
+  short_name: 'SK',
+  tagline: 'Vehicle & Export ERP',
+  logo_data: '',
+  email: '',
+  phone: '',
+  website: '',
+  gst_number: '',
+  address: '',
+  city: '',
+  state: '',
+  country: 'India',
+  postal_code: ''
+};
+
+function resizeLogoFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      if (file.type === 'image/svg+xml' || file.size <= 120 * 1024) {
+        resolve(result);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(result);
+      img.onload = () => {
+        const maxDim = 360;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.src = result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function CompanySettings() {
+  const { updateCompany } = useAuth();
+  const [form, setForm] = useState(EMPTY_COMPANY_FORM);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api
+      .get('/settings/company')
+      .then((res) => {
+        const c = res.data?.company;
+        if (c) {
+          setForm({
+            company_name: c.company_name || 'SK Gro Drill',
+            short_name: c.short_name || 'SK',
+            tagline: c.tagline || '',
+            logo_data: c.logo_data || '',
+            email: c.email || '',
+            phone: c.phone || '',
+            website: c.website || '',
+            gst_number: c.gst_number || '',
+            address: c.address || '',
+            city: c.city || '',
+            state: c.state || '',
+            country: c.country || 'India',
+            postal_code: c.postal_code || ''
+          });
+        }
+      })
+      .catch((err) => setError(err.response?.data?.message || 'Failed to load company settings'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleLogoChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('Please select a valid image file (PNG, JPG, WebP, or SVG).');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setError('Logo image must be smaller than 3 MB.');
+      return;
+    }
+    setError('');
+    try {
+      const dataUrl = await resizeLogoFile(file);
+      setForm((f) => ({ ...f, logo_data: dataUrl }));
+    } catch (err) {
+      setError(err.message || 'Could not process logo image');
+    }
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSaving(true);
+    try {
+      const res = await api.put('/settings/company', {
+        ...form,
+        phone: normalizeOptionalPhone(form.phone)
+      });
+      if (res.data?.company) {
+        updateCompany(res.data.company);
+      }
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save company settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="p-8 text-xs text-slate-500">Loading company settings...</div>;
+  }
+
+  return (
+    <div className="space-y-5 max-w-4xl">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <Building2 className="w-5 h-5 text-blue-600" /> Company Settings & Branding
+        </h1>
+        <p className="text-xs text-slate-500">
+          Set your company name, tagline, logo, and business details. Changes reflect immediately in the Sidebar, Login page, Invoices, and PDF reports.
+        </p>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSave} className="space-y-5">
+        {/* Logo & Live Sidebar Preview */}
+        <div className="bg-white rounded-xl border border-slate-200 p-6 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+          <div className="space-y-3">
+            <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Company Logo</div>
+            <div className="flex items-center gap-4">
+              {form.logo_data ? (
+                <img
+                  src={form.logo_data}
+                  alt="Company Logo Preview"
+                  className="w-16 h-16 rounded-xl object-contain bg-white border border-slate-200 p-1 shadow-xs"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-xl bg-blue-600 flex items-center justify-center font-bold text-white text-lg shadow-xs">
+                  {form.short_name || 'SK'}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {form.logo_data ? 'Change Logo' : 'Upload Logo'}
+                  <input type="file" accept="image/*" onChange={handleLogoChange} className="hidden" />
+                </label>
+                {form.logo_data && (
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, logo_data: '' }))}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100"
+                  >
+                    <X className="w-3.5 h-3.5" /> Remove
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Recommended: Square PNG, SVG, or JPG (transparent or white background, max 3 MB).
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Live Sidebar Preview</div>
+            <div className="rounded-xl bg-slate-900 px-5 py-4 border border-slate-800 flex items-center gap-3 max-w-xs">
+              {form.logo_data ? (
+                <img
+                  src={form.logo_data}
+                  alt="Sidebar Preview"
+                  className="w-9 h-9 rounded-lg object-contain bg-white p-0.5 shadow-md shrink-0"
+                />
+              ) : (
+                <div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center font-bold text-white shadow-md shrink-0 text-xs">
+                  {form.short_name || 'SK'}
+                </div>
+              )}
+              <div className="min-w-0">
+                <div className="font-bold text-white text-sm tracking-wide truncate">
+                  {form.company_name || 'SK Gro Drill'}
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  {form.tagline || 'Vehicle & Export ERP'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Company Details */}
+        <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-4">
+          <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Company Details</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="sm:col-span-2 lg:col-span-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Company Name *</label>
+              <input
+                required
+                type="text"
+                value={form.company_name}
+                onChange={(e) => setForm((f) => ({ ...f, company_name: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="e.g. SK Gro Drill"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Short Badge / Initials</label>
+              <input
+                type="text"
+                maxLength={6}
+                value={form.short_name}
+                onChange={(e) => setForm((f) => ({ ...f, short_name: e.target.value.toUpperCase() }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg uppercase font-semibold"
+                placeholder="e.g. SK"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Sidebar Tagline / Subtitle</label>
+              <input
+                type="text"
+                value={form.tagline}
+                onChange={(e) => setForm((f) => ({ ...f, tagline: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="e.g. Vehicle & Export ERP"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">GST / Tax Registration No</label>
+              <input
+                type="text"
+                value={form.gst_number}
+                onChange={(e) => setForm((f) => ({ ...f, gst_number: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono uppercase"
+                placeholder="e.g. 33AAAAA0000A1Z5"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Company Email</label>
+              <input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="info@company.com"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Phone</label>
+              <input
+                type="text"
+                value={form.phone}
+                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="+91 98765 43210"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Website</label>
+              <input
+                type="text"
+                value={form.website}
+                onChange={(e) => setForm((f) => ({ ...f, website: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="https://example.com"
+              />
+            </div>
+            <CountrySelect
+              value={form.country}
+              onChange={(country, _autoCurrency, autoPhoneCode) =>
+                setForm((f) => ({
+                  ...f,
+                  country,
+                  phone: applyCountryPhoneCode(f.phone, autoPhoneCode)
+                }))
+              }
+            />
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">State / Province</label>
+              <input
+                type="text"
+                value={form.state}
+                onChange={(e) => setForm((f) => ({ ...f, state: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="e.g. Tamil Nadu"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">City</label>
+              <input
+                type="text"
+                value={form.city}
+                onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="e.g. Chennai"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Postal / PIN Code</label>
+              <input
+                type="text"
+                value={form.postal_code}
+                onChange={(e) => setForm((f) => ({ ...f, postal_code: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="e.g. 600001"
+              />
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Address</label>
+              <textarea
+                rows={2}
+                value={form.address}
+                onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder="Street, industrial estate, building details..."
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
+            {saved && <span className="text-xs font-semibold text-emerald-600">Company settings saved! Sidebar updated.</span>}
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Company Settings'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+const SMTP_PRESETS = [
+  { label: 'Gmail (587 TLS)', host: 'smtp.gmail.com', port: 587, encryption: 'tls' },
+  { label: 'Outlook / M365 (587 TLS)', host: 'smtp.office365.com', port: 587, encryption: 'tls' },
+  { label: 'Zoho Mail (465 SSL)', host: 'smtp.zoho.com', port: 465, encryption: 'ssl' },
+  { label: 'Zoho India (465 SSL)', host: 'smtp.zoho.in', port: 465, encryption: 'ssl' },
+  { label: 'Hostinger (465 SSL)', host: 'smtp.hostinger.com', port: 465, encryption: 'ssl' }
+];
+
+export function SmtpSettings() {
+  const [form, setForm] = useState({
+    is_enabled: false,
+    host: '',
+    port: 587,
+    encryption: 'tls',
+    username: '',
+    password: '',
+    has_password: false,
+    from_name: '',
+    from_email: '',
+    reply_to: ''
+  });
+  const [showPwd, setShowPwd] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testTo, setTestTo] = useState('');
+  const [savedMsg, setSavedMsg] = useState('');
+  const [testResult, setTestResult] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api
+      .get('/settings/smtp')
+      .then((res) => {
+        const s = res.data?.smtp;
+        if (s) {
+          setForm({
+            is_enabled: Boolean(s.is_enabled),
+            host: s.host || '',
+            port: Number(s.port || 587),
+            encryption: s.encryption || 'tls',
+            username: s.username || '',
+            password: '',
+            has_password: Boolean(s.has_password),
+            from_name: s.from_name || '',
+            from_email: s.from_email || '',
+            reply_to: s.reply_to || ''
+          });
+        }
+      })
+      .catch((err) => setError(err.response?.data?.message || 'Failed to load SMTP settings'))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const applyPreset = (p) => {
+    setForm((f) => ({
+      ...f,
+      host: p.host,
+      port: p.port,
+      encryption: p.encryption
+    }));
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSavedMsg('');
+    setSaving(true);
+    try {
+      const res = await api.put('/settings/smtp', {
+        is_enabled: form.is_enabled,
+        host: form.host,
+        port: Number(form.port || 587),
+        encryption: form.encryption,
+        username: form.username,
+        password: form.password,
+        from_name: form.from_name,
+        from_email: form.from_email,
+        reply_to: form.reply_to
+      });
+      if (res.data?.smtp) {
+        setForm((f) => ({
+          ...f,
+          password: '',
+          has_password: Boolean(res.data.smtp.has_password)
+        }));
+      }
+      setSavedMsg('SMTP settings saved successfully!');
+      setTimeout(() => setSavedMsg(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save SMTP settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTest = async () => {
+    setError('');
+    setTestResult(null);
+    setTesting(true);
+    try {
+      const res = await api.post('/settings/smtp/test', {
+        host: form.host,
+        port: Number(form.port || 587),
+        encryption: form.encryption,
+        username: form.username,
+        password: form.password,
+        from_name: form.from_name,
+        from_email: form.from_email,
+        reply_to: form.reply_to,
+        test_to: testTo
+      });
+      setTestResult({ ok: true, message: res.data?.message || 'SMTP verified!' });
+    } catch (err) {
+      setTestResult({ ok: false, message: err.response?.data?.message || 'SMTP connection failed' });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="p-8 text-xs text-slate-500">Loading SMTP settings...</div>;
+  }
+
+  return (
+    <div className="space-y-5 max-w-4xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Mail className="w-5 h-5 text-blue-600" /> SMTP / Email Settings
+          </h1>
+          <p className="text-xs text-slate-500">
+            Configure your outgoing SMTP mail server (Gmail, Outlook, Zoho, or custom domain SMTP) and verify connectivity.
+          </p>
+        </div>
+
+        <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 cursor-pointer shadow-2xs">
+          <input
+            type="checkbox"
+            checked={form.is_enabled}
+            onChange={(e) => setForm((f) => ({ ...f, is_enabled: e.target.checked }))}
+            className="rounded border-slate-300 text-blue-600"
+          />
+          <span>{form.is_enabled ? 'SMTP Enabled' : 'SMTP Disabled'}</span>
+        </label>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {/* Quick Presets */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold text-slate-600 mr-1">Quick Presets:</span>
+        {SMTP_PRESETS.map((p) => (
+          <button
+            key={p.label}
+            type="button"
+            onClick={() => applyPreset(p)}
+            className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-[11px] font-semibold text-slate-700 transition-colors"
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
+      <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="sm:col-span-2 lg:col-span-1">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              SMTP Host {form.is_enabled && '*'}
+            </label>
+            <input
+              type="text"
+              required={form.is_enabled}
+              value={form.host}
+              onChange={(e) => setForm((f) => ({ ...f, host: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
+              placeholder="e.g. smtp.gmail.com"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              SMTP Port {form.is_enabled && '*'}
+            </label>
+            <input
+              type="number"
+              required={form.is_enabled}
+              value={form.port}
+              onChange={(e) => setForm((f) => ({ ...f, port: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
+              placeholder="587"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Encryption</label>
+            <select
+              value={form.encryption}
+              onChange={(e) => setForm((f) => ({ ...f, encryption: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="tls">TLS / STARTTLS (Port 587)</option>
+              <option value="ssl">SSL (Port 465)</option>
+              <option value="none">None (Port 25)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">SMTP Username</label>
+            <input
+              type="text"
+              value={form.username}
+              onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              placeholder="your-email@company.com"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              SMTP Password / App Password
+              {form.has_password && (
+                <span className="ml-1.5 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                  Saved
+                </span>
+              )}
+            </label>
+            <div className="relative">
+              <input
+                type={showPwd ? 'text' : 'password'}
+                value={form.password}
+                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                className="w-full px-3 pr-10 py-2 text-sm border border-slate-300 rounded-lg"
+                placeholder={form.has_password ? 'Leave blank to keep saved password' : 'Enter SMTP / App Password'}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPwd((s) => !s)}
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
+              >
+                {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">From Name</label>
+            <input
+              type="text"
+              value={form.from_name}
+              onChange={(e) => setForm((f) => ({ ...f, from_name: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              placeholder="e.g. SK Gro Drill ERP"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              From Email {form.is_enabled && '*'}
+            </label>
+            <input
+              type="email"
+              required={form.is_enabled}
+              value={form.from_email}
+              onChange={(e) => setForm((f) => ({ ...f, from_email: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              placeholder="noreply@company.com"
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Reply-To Email (Optional)</label>
+            <input
+              type="email"
+              value={form.reply_to}
+              onChange={(e) => setForm((f) => ({ ...f, reply_to: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              placeholder="support@company.com"
+            />
+          </div>
+        </div>
+
+        {/* Test SMTP Section */}
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div className="text-xs font-bold text-slate-800">Test SMTP Connection / Send Test Email</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="email"
+              value={testTo}
+              onChange={(e) => setTestTo(e.target.value)}
+              placeholder="Recipient email for test mail (optional — leave blank to verify connection only)"
+              className="flex-1 min-w-[240px] px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            />
+            <button
+              type="button"
+              disabled={testing || !form.host}
+              onClick={handleTest}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" /> {testing ? 'Testing...' : (testTo ? 'Send Test Email' : 'Verify Connection')}
+            </button>
+          </div>
+          {testResult && (
+            <div
+              className={`p-2.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 ${
+                testResult.ok
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}
+            >
+              {testResult.ok && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+              <span>{testResult.message}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
+          {savedMsg && <span className="text-xs font-semibold text-emerald-600">{savedMsg}</span>}
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save SMTP Settings'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function ThemeSettings() {
+  const { company, updateCompany } = useAuth();
+  const [sidebarColor, setSidebarColor] = useState(company?.sidebar_color || '#0F172A');
+  const [accentColor, setAccentColor] = useState(company?.sidebar_accent_color || '#2563EB');
+  const [headerColor, setHeaderColor] = useState(company?.header_color || '#FFFFFF');
+  const [presets, setPresets] = useState([]);
+  const [newPresetName, setNewPresetName] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [savedMsg, setSavedMsg] = useState('');
+  const [error, setError] = useState('');
+
+  const loadThemeData = async () => {
+    try {
+      const [coRes, presetRes] = await Promise.all([
+        api.get('/settings/company'),
+        api.get('/settings/themes')
+      ]);
+      const c = coRes.data?.company;
+      if (c) {
+        setSidebarColor(c.sidebar_color || '#0F172A');
+        setAccentColor(c.sidebar_accent_color || '#2563EB');
+        setHeaderColor(c.header_color || '#FFFFFF');
+      }
+      setPresets(presetRes.data?.presets || []);
+    } catch {
+      // ignore initial fetch error
+    }
+  };
+
+  useEffect(() => {
+    loadThemeData();
+  }, []);
+
+  const validSidebar = normalizeHexInput(sidebarColor) || '#0F172A';
+  const validAccent = normalizeHexInput(accentColor) || '#2563EB';
+  const validHeader = normalizeHexInput(headerColor) || '#FFFFFF';
+  const previewIsLight = isLightHexColor(validSidebar);
+  const accentIsLight = isLightHexColor(validAccent);
+  const headerIsLight = isLightHexColor(validHeader);
+
+  const saveThemeColors = async (sCol, aCol, hCol) => {
+    setError('');
+    setSavedMsg('');
+    const cleanSidebar = normalizeHexInput(sCol);
+    const cleanAccent = normalizeHexInput(aCol);
+    const cleanHeader = normalizeHexInput(hCol);
+    if (!cleanSidebar || !cleanAccent || !cleanHeader) {
+      setError('Enter valid hex codes (e.g. #0F172A) or color names (e.g. navy, teal, darkgreen).');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await api.put('/settings/theme', {
+        sidebar_color: cleanSidebar,
+        sidebar_accent_color: cleanAccent,
+        header_color: cleanHeader
+      });
+      if (res.data?.company) {
+        updateCompany(res.data.company);
+        setSidebarColor(res.data.company.sidebar_color || cleanSidebar);
+        setAccentColor(res.data.company.sidebar_accent_color || cleanAccent);
+        setHeaderColor(res.data.company.header_color || cleanHeader);
+      }
+      setSavedMsg('Theme applied! Sidebar & Header updated.');
+      setTimeout(() => setSavedMsg(''), 3000);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save theme settings');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    saveThemeColors(sidebarColor, accentColor, headerColor);
+  };
+
+  const handleAddPreset = async () => {
+    setError('');
+    if (!newPresetName.trim()) {
+      setError('Enter a name to save this custom theme preset.');
+      return;
+    }
+    const cleanSidebar = normalizeHexInput(sidebarColor);
+    const cleanAccent = normalizeHexInput(accentColor);
+    const cleanHeader = normalizeHexInput(headerColor);
+    if (!cleanSidebar || !cleanAccent || !cleanHeader) {
+      setError('Enter valid color codes before saving as a preset.');
+      return;
+    }
+
+    setSavingPreset(true);
+    try {
+      await api.post('/settings/themes', {
+        name: newPresetName.trim(),
+        sidebar_color: cleanSidebar,
+        sidebar_accent_color: cleanAccent,
+        header_color: cleanHeader
+      });
+      setNewPresetName('');
+      const res = await api.get('/settings/themes');
+      setPresets(res.data?.presets || []);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save theme preset');
+    } finally {
+      setSavingPreset(false);
+    }
+  };
+
+  const handleDeletePreset = async (preset, e) => {
+    e.stopPropagation();
+    if (!confirm(`Delete theme preset "${preset.name}"?`)) return;
+    try {
+      await api.delete(`/settings/themes/${preset.id}`);
+      setPresets((prev) => prev.filter((p) => p.id !== preset.id));
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete preset');
+    }
+  };
+
+  const handleReset = () => {
+    saveThemeColors('#0F172A', '#2563EB', '#FFFFFF');
+  };
+
+  return (
+    <div className="space-y-5 max-w-5xl">
+      <div>
+        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <Palette className="w-5 h-5 text-blue-600" /> Theme Settings (Dynamic Colors)
+        </h1>
+        <p className="text-xs text-slate-500">
+          Pick any color dynamically, enter hex codes (e.g. <code>#0F172A</code>) or color names (e.g. <code>navy</code>, <code>darkgreen</code>), and save custom theme presets.
+        </p>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 space-y-5">
+          {/* Dynamic Color Pickers & Codes */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Sidebar Color *</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={validSidebar}
+                  onChange={(e) => setSidebarColor(e.target.value.toUpperCase())}
+                  className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white shrink-0"
+                />
+                <input
+                  type="text"
+                  required
+                  value={sidebarColor}
+                  onChange={(e) => setSidebarColor(e.target.value)}
+                  placeholder="#0F172A or navy"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Active Menu Color *</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={validAccent}
+                  onChange={(e) => setAccentColor(e.target.value.toUpperCase())}
+                  className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white shrink-0"
+                />
+                <input
+                  type="text"
+                  required
+                  value={accentColor}
+                  onChange={(e) => setAccentColor(e.target.value)}
+                  placeholder="#2563EB or teal"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Top Bar Color</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={validHeader}
+                  onChange={(e) => setHeaderColor(e.target.value.toUpperCase())}
+                  className="w-10 h-9 rounded-lg border border-slate-300 cursor-pointer p-0.5 bg-white shrink-0"
+                />
+                <input
+                  type="text"
+                  required
+                  value={headerColor}
+                  onChange={(e) => setHeaderColor(e.target.value)}
+                  placeholder="#FFFFFF"
+                  className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Save Current Colors as New Dynamic Preset */}
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={newPresetName}
+              onChange={(e) => setNewPresetName(e.target.value)}
+              placeholder="New preset name (e.g. Company Blue, Gold Dark)..."
+              className="flex-1 min-w-[200px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            />
+            <button
+              type="button"
+              disabled={savingPreset}
+              onClick={handleAddPreset}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" /> {savingPreset ? 'Adding...' : 'Save as Dynamic Theme'}
+            </button>
+          </div>
+
+          {/* Saved Dynamic Theme Presets */}
+          <div>
+            <div className="text-xs font-bold text-slate-800 mb-2">Saved Themes (Click to Apply)</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {presets.map((preset) => {
+                const isSelected =
+                  validSidebar === preset.sidebar_color &&
+                  validAccent === preset.sidebar_accent_color &&
+                  validHeader === (preset.header_color || '#FFFFFF');
+                return (
+                  <div
+                    key={preset.id}
+                    onClick={() => {
+                      setSidebarColor(preset.sidebar_color);
+                      setAccentColor(preset.sidebar_accent_color);
+                      setHeaderColor(preset.header_color || '#FFFFFF');
+                      saveThemeColors(preset.sidebar_color, preset.sidebar_accent_color, preset.header_color || '#FFFFFF');
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        saveThemeColors(preset.sidebar_color, preset.sidebar_accent_color, preset.header_color || '#FFFFFF');
+                      }
+                    }}
+                    className={`relative group flex items-center gap-2 p-2.5 rounded-xl border text-left cursor-pointer transition-all ${
+                      isSelected
+                        ? 'border-blue-500 ring-2 ring-blue-100 bg-blue-50/40'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <span
+                      className="w-6 h-6 rounded-lg border border-slate-300 shrink-0 flex items-center justify-center"
+                      style={{ backgroundColor: preset.sidebar_color }}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: preset.sidebar_accent_color }}
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[11px] font-semibold text-slate-800 truncate">{preset.name}</span>
+                      <span className="block text-[10px] font-mono text-slate-500">{preset.sidebar_color}</span>
+                    </span>
+                    {!preset.is_system && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeletePreset(preset, e)}
+                        title="Delete custom theme"
+                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Reset Default
+            </button>
+
+            <div className="flex items-center gap-3">
+              {savedMsg && <span className="text-xs font-semibold text-emerald-600">{savedMsg}</span>}
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save & Apply Theme'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Sidebar + Top Header Preview */}
+        <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Live Layout Preview</div>
+          <div className="rounded-xl overflow-hidden border border-slate-200 shadow-sm flex min-h-[240px]">
+            <div
+              className="w-3/5 p-3 space-y-2.5 transition-colors"
+              style={{
+                backgroundColor: validSidebar,
+                color: previewIsLight ? '#0F172A' : '#E2E8F0',
+                borderRight: previewIsLight ? '1px solid #E2E8F0' : 'none'
+              }}
+            >
+              <div className="flex items-center gap-2 pb-2" style={{ borderBottom: `1px solid ${previewIsLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.1)'}` }}>
+                {company?.logo_data ? (
+                  <img src={company.logo_data} alt="Logo" className="w-6 h-6 rounded object-contain bg-white p-0.5 shrink-0" />
+                ) : (
+                  <div
+                    className="w-6 h-6 rounded flex items-center justify-center font-bold text-[10px] shrink-0"
+                    style={{ backgroundColor: validAccent, color: accentIsLight ? '#0F172A' : '#FFFFFF' }}
+                  >
+                    {company?.short_name || 'SK'}
+                  </div>
+                )}
+                <div className={`text-[11px] font-bold truncate ${previewIsLight ? 'text-slate-900' : 'text-white'}`}>
+                  {company?.company_name || 'SK Gro Drill'}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div
+                  className="px-2 py-1 rounded text-[11px] font-semibold"
+                  style={{ backgroundColor: validAccent, color: accentIsLight ? '#0F172A' : '#FFFFFF' }}
+                >
+                  Overview (Active)
+                </div>
+                <div className={`px-2 py-1 rounded text-[11px] ${previewIsLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                  Live Stock
+                </div>
+                <div className={`px-2 py-1 rounded text-[11px] ${previewIsLight ? 'text-slate-700' : 'text-slate-300'}`}>
+                  Theme Settings
+                </div>
+              </div>
+            </div>
+
+            <div className="w-2/5 bg-slate-50 flex flex-col">
+              <div
+                className="px-2.5 py-2 border-b text-[10px] font-semibold truncate"
+                style={{
+                  backgroundColor: validHeader,
+                  borderColor: headerIsLight ? '#E2E8F0' : 'rgba(255,255,255,0.12)',
+                  color: headerIsLight ? '#0F172A' : '#FFFFFF'
+                }}
+              >
+                Top Header
+              </div>
+              <div className="p-2.5 space-y-1.5">
+                <div className="h-2 w-12 rounded bg-slate-200" />
+                <div className="h-6 rounded bg-white border border-slate-200" />
+                <div className="h-6 rounded bg-white border border-slate-200" />
+              </div>
+            </div>
+          </div>
+          <div className="text-[10px] font-mono text-slate-500">
+            Sidebar: {validSidebar} • Accent: {validAccent} • Top: {validHeader}
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+const SAMPLE_PREVIEW_VALUES = {
+  transfer_number: 'TRF-2026-0008',
+  transfer_type: 'india_to_mining',
+  from_location: 'India Main Hub',
+  to_location: 'Coast mine',
+  transport_mode: 'SEA',
+  dispatch_date: '2026-12-04',
+  expected_eta: '2026-12-18',
+  tracking_number: 'AWB-998811',
+  target_vehicle: 'Core 200 Hydraulic Core Drilling Rig (C200-001)',
+  chassis_numbers: 'C200-097',
+  items_summary: 'HQ Wireline Drill Rod (3m) (5 pcs)',
+  status: 'IN TRANSIT',
+  received_date: '2026-12-04 05:10 PM',
+  received_by: 'Coast Mine Manager',
+  created_by: 'Admin',
+  request_number: 'REQ-2026-0003',
+  requesting_location: 'Ghana Warehouse 1',
+  priority: 'HIGH',
+  needed_by: '2026-12-15',
+  requested_by: 'Ghana WH Manager',
+  reviewed_by: 'Admin',
+  po_number: 'PO-2026-0004',
+  supplier_name: 'Atlas Drilling Supplies',
+  destination_name: 'India Main Hub',
+  order_date: '2026-12-04',
+  expected_date: '2026-12-20',
+  total_amount: '4,50,000.00',
+  currency: 'INR',
+  location_name: 'Ghana Warehouse 1',
+  product_name: 'HQ Wireline Drill Rod (3m)',
+  qty_change: '+10 pcs',
+  remarks: 'Opening stock count',
+  updated_by: 'Ghana WH Manager',
+  expense_number: 'EXP-2026-0005',
+  category_name: 'Sea Freight',
+  amount: '25,000.00',
+  amount_inr: '25,000.00',
+  vendor_or_payee: 'Global Cargo Logistics',
+  expense_date: '2026-12-04',
+  recorded_by: 'India Hub Manager'
+};
+
+function renderPreviewText(tplStr, companyName) {
+  const vars = { ...SAMPLE_PREVIEW_VALUES, company_name: companyName || 'SK Gro Drill' };
+  return String(tplStr || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, k) => vars[k] || '-');
+}
+
+export function NotificationTemplatesSettings() {
+  const { company } = useAuth();
+  const [templates, setTemplates] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [form, setForm] = useState({
+    name: '',
+    description: '',
+    is_enabled: true,
+    notify_admin: true,
+    recipient_emails: '',
+    subject: '',
+    body: ''
+  });
+  const [tab, setTab] = useState('edit');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [savedMsg, setSavedMsg] = useState('');
+  const [error, setError] = useState('');
+  const [testTo, setTestTo] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newTpl, setNewTpl] = useState({
+    name: '',
+    description: '',
+    recipient_emails: '',
+    subject: '[{{company_name}}] Notification Alert',
+    body: 'Hello Team,\n\nEnter your email notification message here.\n\nRegards,\n{{company_name}}'
+  });
+  const bodyRef = useRef(null);
+
+  const selectTemplate = (tpl) => {
+    if (!tpl) return;
+    setSelectedId(tpl.id);
+    setForm({
+      name: tpl.name || '',
+      description: tpl.description || '',
+      is_enabled: Boolean(tpl.is_enabled),
+      notify_admin: tpl.notify_admin !== 0,
+      recipient_emails: tpl.recipient_emails || '',
+      subject: tpl.subject || '',
+      body: tpl.body || ''
+    });
+    setSavedMsg('');
+    setError('');
+    setTestResult(null);
+  };
+
+  const loadTemplates = async (preferId = null) => {
+    try {
+      const res = await api.get('/settings/notifications');
+      const list = res.data?.templates || [];
+      setTemplates(list);
+      const target = (preferId && list.find((t) => t.id === preferId)) || list[0];
+      if (target) selectTemplate(target);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load notification templates');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadTemplates();
+  }, []);
+
+  const selectedTemplate = templates.find((t) => t.id === selectedId) || null;
+  const varList = String(selectedTemplate?.available_vars || 'company_name')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+  const insertVariable = (varName) => {
+    const token = `{{${varName}}}`;
+    const el = bodyRef.current;
+    if (!el) {
+      setForm((f) => ({ ...f, body: `${f.body}${token}` }));
+      return;
+    }
+    const start = el.selectionStart ?? form.body.length;
+    const end = el.selectionEnd ?? form.body.length;
+    const nextBody = form.body.slice(0, start) + token + form.body.slice(end);
+    setForm((f) => ({ ...f, body: nextBody }));
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(start + token.length, start + token.length);
+    }, 0);
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (!selectedTemplate) return;
+    setError('');
+    setSavedMsg('');
+    setSaving(true);
+    try {
+      const res = await api.put(`/settings/notifications/${selectedTemplate.id}`, form);
+      const updated = res.data?.template;
+      if (updated) {
+        setTemplates((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      }
+      setSavedMsg('Notification template saved! Future emails will use this content.');
+      setTimeout(() => setSavedMsg(''), 3500);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save template');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSendTest = async () => {
+    if (!selectedTemplate) return;
+    setTestResult(null);
+    setTesting(true);
+    try {
+      const res = await api.post(`/settings/notifications/${selectedTemplate.id}/test`, {
+        test_to: testTo,
+        subject: form.subject,
+        body: form.body
+      });
+      setTestResult({ ok: true, message: res.data?.message || 'Test notification sent!' });
+    } catch (err) {
+      setTestResult({ ok: false, message: err.response?.data?.message || 'Failed to send test email' });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleCreateTemplate = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api.post('/settings/notifications', newTpl);
+      setCreateOpen(false);
+      setNewTpl({
+        name: '',
+        description: '',
+        recipient_emails: '',
+        subject: '[{{company_name}}] Notification Alert',
+        body: 'Hello Team,\n\nEnter your email notification message here.\n\nRegards,\n{{company_name}}'
+      });
+      if (res.data?.template?.id) {
+        await loadTemplates(res.data.template.id);
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to create template');
+    }
+  };
+
+  const handleDeleteTemplate = async (tpl, e) => {
+    e.stopPropagation();
+    if (!confirm(`Delete custom template "${tpl.name}"?`)) return;
+    try {
+      await api.delete(`/settings/notifications/${tpl.id}`);
+      const remaining = templates.filter((t) => t.id !== tpl.id);
+      setTemplates(remaining);
+      if (selectedId === tpl.id && remaining[0]) {
+        selectTemplate(remaining[0]);
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete template');
+    }
+  };
+
+  if (loading) {
+    return <div className="p-8 text-xs text-slate-500">Loading notification templates...</div>;
+  }
+
+  return (
+    <div className="space-y-5 max-w-6xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <BellRing className="w-5 h-5 text-blue-600" /> Email Notification Templates
+          </h1>
+          <p className="text-xs text-slate-500">
+            Customize email recipients, subject, and message content for ERP alerts. Saved content is automatically used when SMTP is enabled.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
+        >
+          <Plus className="w-4 h-4" /> New Custom Template
+        </button>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+        {/* Left: Template List */}
+        <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+          <div className="px-4 py-3 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+            Notification Events ({templates.length})
+          </div>
+          {templates.map((tpl) => {
+            const active = tpl.id === selectedId;
+            return (
+              <div
+                key={tpl.id}
+                onClick={() => selectTemplate(tpl)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectTemplate(tpl);
+                  }
+                }}
+                className={`p-3.5 cursor-pointer transition-colors ${
+                  active ? 'bg-blue-50/70 border-l-4 border-l-blue-600' : 'hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 truncate">{tpl.name}</div>
+                    <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{tpl.description}</div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                        tpl.is_enabled
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {tpl.is_enabled ? 'Active' : 'Off'}
+                    </span>
+                    {!tpl.is_system && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteTemplate(tpl, e)}
+                        className="p-1 text-slate-400 hover:text-rose-600"
+                        title="Delete custom template"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Right: Email Composer Format */}
+        {selectedTemplate && (
+          <form onSubmit={handleSave} className="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden">
+            {/* Composer Toolbar */}
+            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-bold text-slate-900">{selectedTemplate.name}</div>
+                <div className="text-[11px] font-mono text-slate-500">Event Key: {selectedTemplate.template_key}</div>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setTab('edit')}
+                    className={`px-3 py-1 rounded-md font-semibold ${tab === 'edit' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    Edit Format
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('preview')}
+                    className={`px-3 py-1 rounded-md font-semibold ${tab === 'preview' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    Preview Email
+                  </button>
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.is_enabled}
+                    onChange={(e) => setForm((f) => ({ ...f, is_enabled: e.target.checked }))}
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                  <span>Enabled</span>
+                </label>
+              </div>
+            </div>
+
+            {tab === 'edit' ? (
+              <div className="p-5 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Template Title</label>
+                    <input
+                      type="text"
+                      required
+                      value={form.name}
+                      onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Extra Recipient Emails (Optional — comma-separated)
+                    </label>
+                    <input
+                      type="text"
+                      value={form.recipient_emails}
+                      onChange={(e) => setForm((f) => ({ ...f, recipient_emails: e.target.value }))}
+                      placeholder="ops@company.com, accounts@company.com"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 p-2.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs font-semibold text-blue-900 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.notify_admin}
+                    onChange={(e) => setForm((f) => ({ ...f, notify_admin: e.target.checked }))}
+                    className="rounded border-blue-400 text-blue-600"
+                  />
+                  <span>
+                    Auto-send to Admin (`owner` email &amp; Company Email) automatically for this event
+                  </span>
+                </label>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Email Subject *</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.subject}
+                    onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-medium"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700">Email Message Content / Body *</label>
+                    <span className="text-[11px] text-slate-500">Click any variable below to insert into message:</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 mb-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                    {varList.map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => insertVariable(v)}
+                        className="px-2 py-0.5 rounded-md bg-white border border-slate-300 hover:border-blue-400 hover:bg-blue-50 text-[11px] font-mono text-slate-700"
+                      >
+                        {`{{${v}}}`}
+                      </button>
+                    ))}
+                  </div>
+                  <textarea
+                    ref={bodyRef}
+                    rows={10}
+                    required
+                    value={form.body}
+                    onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg font-sans leading-relaxed"
+                    placeholder="Write your email notification format here..."
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="p-5 bg-slate-100/70">
+                <div className="max-w-xl mx-auto bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                  <div
+                    className="px-5 py-4 text-white"
+                    style={{ backgroundColor: company?.sidebar_color || '#0F172A' }}
+                  >
+                    <div className="text-sm font-bold">{company?.company_name || 'SK Gro Drill'}</div>
+                    <div className="text-[11px] opacity-80">{company?.tagline || 'Vehicle & Export ERP'}</div>
+                  </div>
+                  <div className="p-5 space-y-3">
+                    <div className="text-xs text-slate-500">
+                      To: <span className="font-medium text-slate-700">{form.recipient_emails || 'No recipients set yet'}</span>
+                    </div>
+                    <div className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
+                      {renderPreviewText(form.subject, company?.company_name)}
+                    </div>
+                    <div className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
+                      {renderPreviewText(form.body, company?.company_name)}
+                    </div>
+                  </div>
+                  <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500">
+                    Automated notification from {company?.company_name || 'SK Gro Drill'} Inventory ERP
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Test Notification + Save Footer */}
+            <div className="px-5 py-4 bg-slate-50 border-t border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  value={testTo}
+                  onChange={(e) => setTestTo(e.target.value)}
+                  placeholder="Enter email to send a live test of this template..."
+                  className="flex-1 min-w-[220px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                />
+                <button
+                  type="button"
+                  disabled={testing || !testTo.trim()}
+                  onClick={handleSendTest}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 disabled:opacity-50"
+                >
+                  <Send className="w-3.5 h-3.5" /> {testing ? 'Sending...' : 'Send Test Email'}
+                </button>
+              </div>
+              {testResult && (
+                <div
+                  className={`p-2 rounded-lg text-xs font-medium border flex items-center gap-1.5 ${
+                    testResult.ok
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {testResult.ok && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                  <span>{testResult.message}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-3 pt-1">
+                {savedMsg && <span className="text-xs font-semibold text-emerald-600">{savedMsg}</span>}
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Template'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create Custom Notification Template">
+        <form onSubmit={handleCreateTemplate} className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Template Name *</label>
+            <input
+              type="text"
+              required
+              value={newTpl.name}
+              onChange={(e) => setNewTpl((f) => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Monthly Stock Summary"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+            <input
+              type="text"
+              value={newTpl.description}
+              onChange={(e) => setNewTpl((f) => ({ ...f, description: e.target.value }))}
+              placeholder="When should this notification be used?"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Recipient Emails</label>
+            <input
+              type="text"
+              value={newTpl.recipient_emails}
+              onChange={(e) => setNewTpl((f) => ({ ...f, recipient_emails: e.target.value }))}
+              placeholder="owner@company.com, ops@company.com"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Subject *</label>
+            <input
+              type="text"
+              required
+              value={newTpl.subject}
+              onChange={(e) => setNewTpl((f) => ({ ...f, subject: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Message Content *</label>
+            <textarea
+              rows={5}
+              required
+              value={newTpl.body}
+              onChange={(e) => setNewTpl((f) => ({ ...f, body: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">
+              Cancel
+            </button>
+            <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+              Create Template
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

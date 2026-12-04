@@ -7,6 +7,7 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import ReorderAlerts from './pages/ReorderAlerts';
 import InventoryStock from './pages/InventoryStock';
+import VehicleTracker from './pages/VehicleTracker';
 import Products from './pages/Products';
 import StockLedger from './pages/StockLedger';
 import PurchaseOrders from './pages/PurchaseOrders';
@@ -17,6 +18,10 @@ import ExpensesPage from './pages/ExpensesPage';
 import LandedCostPage from './pages/LandedCostPage';
 import ReportsPage from './pages/ReportsPage';
 import {
+  CompanySettings,
+  ThemeSettings,
+  SmtpSettings,
+  NotificationTemplatesSettings,
   LocationsSettings,
   UsersRolesSettings,
   RulesSettings,
@@ -27,7 +32,11 @@ import {
 const ALL_MODULES_FLAT = MODULE_GROUPS.flatMap((g) => g.modules);
 
 function ProtectedRoute({ children, moduleKey }) {
-  const { user, loading, hasModule } = useAuth();
+  const auth = useAuth();
+  if (!auth) {
+    return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Loading...</div>;
+  }
+  const { user, loading, hasModule } = auth;
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Loading...</div>;
   }
@@ -69,6 +78,7 @@ export default function App() {
 
             {/* Inventory & Products */}
             <Route path="inventory" element={<ProtectedRoute moduleKey="mod:inventory"><InventoryStock /></ProtectedRoute>} />
+            <Route path="inventory/vehicles" element={<ProtectedRoute moduleKey="mod:inventory"><VehicleTracker /></ProtectedRoute>} />
             <Route path="inventory/ledger" element={<ProtectedRoute moduleKey="mod:stock_ledger"><StockLedger /></ProtectedRoute>} />
             <Route path="products" element={<ProtectedRoute moduleKey="mod:products"><Products /></ProtectedRoute>} />
 
@@ -90,13 +100,18 @@ export default function App() {
 
             {/* Reports */}
             <Route path="reports/stock" element={<ProtectedRoute moduleKey="mod:reports_stock"><ReportsPage type="stock" /></ProtectedRoute>} />
+            <Route path="reports/transfers" element={<ProtectedRoute moduleKey="mod:reports_transfers"><ReportsPage type="transfers" /></ProtectedRoute>} />
             <Route path="reports/procurement" element={<ProtectedRoute moduleKey="mod:reports_procurement"><ReportsPage type="procurement" /></ProtectedRoute>} />
             <Route path="reports/expenses" element={<ProtectedRoute moduleKey="mod:reports_expenses"><ReportsPage type="expenses" /></ProtectedRoute>} />
 
             {/* Settings & Admin */}
+            <Route path="settings/company" element={<ProtectedRoute moduleKey="mod:settings_company"><CompanySettings /></ProtectedRoute>} />
+            <Route path="settings/theme" element={<ProtectedRoute moduleKey="mod:settings_theme"><ThemeSettings /></ProtectedRoute>} />
             <Route path="settings/locations" element={<ProtectedRoute moduleKey="mod:settings_locations"><LocationsSettings /></ProtectedRoute>} />
             <Route path="settings/users" element={<ProtectedRoute moduleKey="mod:settings_users"><UsersRolesSettings /></ProtectedRoute>} />
             <Route path="settings/rules" element={<ProtectedRoute moduleKey="mod:settings_rules"><RulesSettings /></ProtectedRoute>} />
+            <Route path="settings/smtp" element={<ProtectedRoute moduleKey="mod:settings_smtp"><SmtpSettings /></ProtectedRoute>} />
+            <Route path="settings/notifications" element={<ProtectedRoute moduleKey="mod:settings_notifications"><NotificationTemplatesSettings /></ProtectedRoute>} />
             <Route path="settings/expense-categories" element={<ProtectedRoute moduleKey="mod:settings_expense_categories"><ExpenseCategoriesSettings /></ProtectedRoute>} />
             <Route path="settings/audit-logs" element={<ProtectedRoute moduleKey="mod:settings_audit_logs"><AuditLogsSettings /></ProtectedRoute>} />
           </Route>

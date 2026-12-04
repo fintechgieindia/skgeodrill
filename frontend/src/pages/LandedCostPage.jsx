@@ -43,7 +43,7 @@ export default function LandedCostPage() {
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
-                <th className="px-4 py-3">Shipment #</th>
+                <th className="px-4 py-3">Shipment</th>
                 <th className="px-4 py-3">Route</th>
                 <th className="px-4 py-3">Date</th>
                 <th className="px-4 py-3 text-center">Units</th>
@@ -56,7 +56,7 @@ export default function LandedCostPage() {
             <tbody className="divide-y divide-slate-100">
               {data.shipmentCosts.map((s) => (
                 <tr key={s.transfer_id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-mono font-bold text-blue-700">{s.transfer_number}</td>
+                  <td className="px-4 py-3 font-mono font-bold text-blue-700 whitespace-nowrap">{s.transfer_number}</td>
                   <td className="px-4 py-3">{s.from_location} → <b>{s.to_location}</b></td>
                   <td className="px-4 py-3">{formatDate(s.dispatch_date)}</td>
                   <td className="px-4 py-3 text-center">{s.total_units}</td>

@@ -71,13 +71,15 @@ export default function StockRequests() {
           </h1>
           <p className="text-xs text-slate-500">Warehouses submit vehicle/spare-part requests to India Main Hub for approval & export.</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setOpenCreate(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-        >
-          <Plus className="w-4 h-4" /> New Stock Request
-        </button>
+        {isWarehouseManager && (
+          <button
+            type="button"
+            onClick={() => setOpenCreate(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+          >
+            <Plus className="w-4 h-4" /> New Stock Request
+          </button>
+        )}
       </div>
 
       <div className="space-y-3">

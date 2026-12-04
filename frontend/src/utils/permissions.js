@@ -5,7 +5,7 @@ export const MODULE_GROUPS = [
   {
     group: 'Dashboard',
     modules: [
-      { key: 'mod:dashboard', label: 'Overview & KPIs', to: '/' },
+      { key: 'mod:dashboard', label: 'Overview', to: '/' },
       { key: 'mod:reorder_alerts', label: 'What to Buy (Alerts)', to: '/reorder-alerts' }
     ]
   },
@@ -45,7 +45,8 @@ export const MODULE_GROUPS = [
   {
     group: 'Reports',
     modules: [
-      { key: 'mod:reports_stock', label: 'Stock & Movement Report', to: '/reports/stock' },
+      { key: 'mod:reports_stock', label: 'Product Report', to: '/reports/stock' },
+      { key: 'mod:reports_transfers', label: 'Transfer Report', to: '/reports/transfers' },
       { key: 'mod:reports_procurement', label: 'Supplier PO Report', to: '/reports/procurement' },
       { key: 'mod:reports_expenses', label: 'Expense Report', to: '/reports/expenses' }
     ]
@@ -53,9 +54,13 @@ export const MODULE_GROUPS = [
   {
     group: 'Settings & Admin',
     modules: [
+      { key: 'mod:settings_company', label: 'Company Settings', to: '/settings/company' },
+      { key: 'mod:settings_theme', label: 'Theme Settings', to: '/settings/theme' },
       { key: 'mod:settings_locations', label: 'Warehouses & Mining Areas', to: '/settings/locations' },
       { key: 'mod:settings_users', label: 'Users, Roles & Permissions', to: '/settings/users' },
       { key: 'mod:settings_rules', label: 'Product & Transfer Rules', to: '/settings/rules' },
+      { key: 'mod:settings_smtp', label: 'SMTP / Email Settings', to: '/settings/smtp' },
+      { key: 'mod:settings_notifications', label: 'Notification Templates', to: '/settings/notifications' },
       { key: 'mod:settings_expense_categories', label: 'Expense Categories', to: '/settings/expense-categories' },
       { key: 'mod:settings_audit_logs', label: 'Audit Activity Logs', to: '/settings/audit-logs' }
     ]
@@ -74,6 +79,7 @@ export const WAREHOUSE_DEFAULT_MODULES = [
   'mod:transfers_in_transit',
   'mod:expenses_export',
   'mod:reports_stock',
+  'mod:reports_transfers',
   'mod:reports_expenses'
 ];
 
@@ -95,6 +101,7 @@ export const INDIA_MANAGER_DEFAULT_MODULES = [
   'mod:expenses_export',
   'mod:landed_cost',
   'mod:reports_stock',
+  'mod:reports_transfers',
   'mod:reports_procurement',
   'mod:reports_expenses'
 ];

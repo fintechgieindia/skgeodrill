@@ -1,8 +1,9 @@
 const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requirePermission } = require('../middleware/auth');
-const { generateNextCode, getSetting, ensureStockRow, logStockMovement } = require('../utils/helpers');
+const { generateNextCode, getSetting, ensureStockRow, logStockMovement, generateNextVehicleUnits } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
+const { notifyPurchaseOrder } = require('../utils/mailer');
 
 const router = express.Router();
 
@@ -150,6 +151,7 @@ router.post('/', authenticate, requirePermission('mod:purchase_orders', 'owner',
 
     await conn.commit();
     await recordAudit(req.user, 'PO_CREATED', 'purchase_order', poId, `${poNumber} created (${totals.totalAmount} incl. GST)`);
+    notifyPurchaseOrder(poId, 'po_created', req.user.name);
     res.status(201).json({ id: poId, po_number: poNumber, message: 'Purchase Order created' });
   } catch (err) {
     await conn.rollback();
@@ -300,12 +302,12 @@ router.post('/:id/receive', authenticate, requirePermission('mod:purchase_orders
 
       if (pi.requires_serial) {
         const serials = Array.isArray(reqItem.serial_numbers) ? reqItem.serial_numbers.filter(Boolean) : [];
-        for (let i = 0; i < qtyToReceive; i++) {
-          const chassisNo = serials[i] || `${pi.sku}-${po.po_number}-${Date.now().toString().slice(-4)}-${i + 1}`;
+        const generatedUnits = await generateNextVehicleUnits(conn, pi.product_id, pi.sku, qtyToReceive, serials);
+        for (const unit of generatedUnits) {
           await conn.query(
-            `INSERT INTO vehicle_units (product_id, chassis_no, current_location_id, status, po_id)
-             VALUES (?, ?, ?, 'in_stock', ?)`,
-            [pi.product_id, chassisNo, po.destination_location_id, poId]
+            `INSERT INTO vehicle_units (product_id, chassis_no, serial_no, current_location_id, status, po_id)
+             VALUES (?, ?, ?, ?, 'in_stock', ?)`,
+            [pi.product_id, unit.chassisNo, unit.serialNo, po.destination_location_id, poId]
           );
         }
       }
@@ -339,6 +341,7 @@ router.post('/:id/receive', authenticate, requirePermission('mod:purchase_orders
 
     await conn.commit();
     await recordAudit(req.user, 'PO_RECEIVED', 'purchase_order', poId, `${po.po_number} marked ${newStatus}`);
+    notifyPurchaseOrder(poId, 'po_received', req.user.name);
     res.json({ message: `PO marked ${newStatus}`, status: newStatus });
   } catch (err) {
     await conn.rollback();

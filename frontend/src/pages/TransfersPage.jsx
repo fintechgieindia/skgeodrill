@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Ship, Pickaxe, ArrowLeftRight, Clock, Plus, CheckCircle2, Trash2 } from 'lucide-react';
+import { Ship, Pickaxe, ArrowLeftRight, Clock, Plus, CheckCircle2, Trash2, Truck } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
-import { QuickLocationModal, QuickProductModal } from '../components/QuickAddModals';
+import { QuickLocationModal, QuickProductModal, TransportModeSelect } from '../components/QuickAddModals';
 import { formatDate, formatDateTime, formatINR } from '../utils/format';
 
 const VIEW_META = {
@@ -44,6 +44,8 @@ export default function TransfersPage({ mode }) {
   const [transfers, setTransfers] = useState([]);
   const [locations, setLocations] = useState([]);
   const [products, setProducts] = useState([]);
+  const [stockRows, setStockRows] = useState([]);
+  const [vehicleUnits, setVehicleUnits] = useState([]);
   const [openCreate, setOpenCreate] = useState(false);
   const [quickLocOpen, setQuickLocOpen] = useState(false);
   const [quickProdOpen, setQuickProdOpen] = useState(false);
@@ -58,24 +60,29 @@ export default function TransfersPage({ mode }) {
     tracking_number: '',
     container_or_awb: '',
     request_id: '',
+    target_vehicle_key: '',
     notes: '',
     items: [{ product_id: '', sent_qty: 1 }]
   });
 
   const load = async () => {
     const params = mode === 'in_transit' ? {} : { transfer_type: mode };
-    const [trRes, locRes, prodRes] = await Promise.all([
+    const [trRes, locRes, prodRes, stockRes, vehRes] = await Promise.all([
       api.get('/transfers', { params }),
       api.get('/settings/locations', { params: { active_only: 'true' } }),
-      api.get('/products')
+      api.get('/products'),
+      api.get('/inventory/stock'),
+      api.get('/inventory/vehicles')
     ]);
     let list = trRes.data.transfers || [];
     if (mode === 'in_transit') {
-      list = list.filter((t) => ['in_transit', 'pending_approval'].includes(t.status));
+      list = list.filter((t) => ['in_transit', 'pending_approval', 'approved'].includes(t.status));
     }
     setTransfers(list);
     setLocations(locRes.data.locations || []);
     setProducts(prodRes.data.products || []);
+    setStockRows(stockRes.data.stock || []);
+    setVehicleUnits(vehRes.data.vehicles || []);
     refreshBadges();
   };
 
@@ -103,6 +110,93 @@ export default function TransfersPage({ mode }) {
   const warehouses = locations.filter((l) => l.type === 'warehouse');
   const miningAreas = locations.filter((l) => l.type === 'mining_area');
 
+  const miningTargetVehicles = (() => {
+    if (mode !== 'india_to_mining' || !form.to_location_id) return [];
+    const siteVehicleStock = stockRows.filter(
+      (s) =>
+        String(s.location_id) === String(form.to_location_id) &&
+        s.category === 'vehicle' &&
+        Number(s.available_qty) > 0
+    );
+    const activeQtyByProd = new Map(
+      siteVehicleStock.map((s) => [String(s.product_id), Number(s.available_qty)])
+    );
+
+    // Show vehicles physically at the destination site with their Chassis & Serial numbers
+    const customUnits = vehicleUnits
+      .filter(
+        (v) =>
+          String(v.current_location_id) === String(form.to_location_id) &&
+          !['damaged', 'in_transit'].includes(v.status) &&
+          activeQtyByProd.has(String(v.product_id)) &&
+          !String(v.chassis_no || '').includes('-OPEN-')
+      )
+      .map((v) => ({
+        key: `unit:${v.id}`,
+        product_id: v.product_id,
+        vehicle_model: v.vehicle_model || '',
+        label: `Chassis: ${v.chassis_no}${v.serial_no ? ` | SN: ${v.serial_no}` : ''} — ${v.product_name}${v.vehicle_model ? ` (${v.vehicle_model})` : ''}`
+      }));
+
+    const customProductIds = new Set(customUnits.map((u) => String(u.product_id)));
+    const groupedProducts = siteVehicleStock
+      .filter((s) => !customProductIds.has(String(s.product_id)))
+      .map((s) => ({
+        key: `prod:${s.product_id}`,
+        product_id: s.product_id,
+        vehicle_model: s.vehicle_model || '',
+        label: `${s.product_name} (${s.sku}) — On Site: ${s.available_qty}`
+      }));
+
+    return [...customUnits, ...groupedProducts];
+  })();
+
+  const selectedTargetVehicle = miningTargetVehicles.find((v) => v.key === form.target_vehicle_key) || null;
+
+  const isCompatibleWithTarget = (item) => {
+    const model = selectedTargetVehicle?.vehicle_model?.trim().toLowerCase();
+    if (!model) return false;
+    const hay = `${item.vehicle_model || ''} ${item.compatible_models || ''}`.toLowerCase();
+    return hay.includes(model);
+  };
+
+  const sourceStockItems = stockRows
+    .filter((s) => String(s.location_id) === String(form.from_location_id) && Number(s.available_qty) > 0)
+    .map((s) => ({
+      product_id: s.product_id,
+      product_name: s.product_name,
+      sku: s.sku,
+      category: s.category,
+      requires_serial: Boolean(s.requires_serial),
+      vehicle_model: s.vehicle_model,
+      compatible_models: s.compatible_models,
+      available_qty: Number(s.available_qty),
+      unit: s.unit
+    }));
+
+  const getRowProductOptions = (currentProductId) => {
+    let base = [...sourceStockItems];
+    if (currentProductId && !base.some((s) => String(s.product_id) === String(currentProductId))) {
+      const fallback = products.find((p) => String(p.id) === String(currentProductId));
+      if (fallback) {
+        base.push({
+          product_id: fallback.id,
+          product_name: fallback.name,
+          sku: fallback.sku,
+          category: fallback.category,
+          vehicle_model: fallback.vehicle_model,
+          compatible_models: fallback.compatible_models,
+          available_qty: 0,
+          unit: fallback.unit
+        });
+      }
+    }
+    if (selectedTargetVehicle?.vehicle_model) {
+      base.sort((a, b) => Number(isCompatibleWithTarget(b)) - Number(isCompatibleWithTarget(a)));
+    }
+    return base;
+  };
+
   const openNewModal = () => {
     setForm({
       from_location_id: mode === 'warehouse_to_warehouse'
@@ -114,6 +208,7 @@ export default function TransfersPage({ mode }) {
       tracking_number: '',
       container_or_awb: '',
       request_id: '',
+      target_vehicle_key: '',
       notes: '',
       items: [{ product_id: '', sent_qty: 1 }]
     });
@@ -123,8 +218,17 @@ export default function TransfersPage({ mode }) {
   const handleCreate = async (e) => {
     e.preventDefault();
     try {
+      let target_vehicle_unit_id = null;
+      let target_vehicle_product_id = null;
+      if (form.target_vehicle_key?.startsWith('unit:')) {
+        target_vehicle_unit_id = Number(form.target_vehicle_key.slice(5));
+      } else if (form.target_vehicle_key?.startsWith('prod:')) {
+        target_vehicle_product_id = Number(form.target_vehicle_key.slice(5));
+      }
       await api.post('/transfers', {
         ...form,
+        target_vehicle_unit_id,
+        target_vehicle_product_id,
         transfer_type: mode === 'in_transit' ? 'india_to_warehouse' : mode
       });
       setOpenCreate(false);
@@ -140,6 +244,15 @@ export default function TransfersPage({ mode }) {
       load();
     } catch (err) {
       alert(err.response?.data?.message || 'Approval failed');
+    }
+  };
+
+  const handleDispatch = async (id) => {
+    try {
+      await api.patch(`/transfers/${id}/dispatch`);
+      load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Dispatch failed');
     }
   };
 
@@ -167,10 +280,15 @@ export default function TransfersPage({ mode }) {
     }
   };
 
+  const canDispatchApproved = (tr) => {
+    if (tr.status !== 'approved' || isOwner) return false;
+    return Number(tr.from_location_id) === Number(user?.location_id);
+  };
+
   const canConfirmReceipt = (tr) => {
-    if (tr.status !== 'in_transit') return false;
-    if (isWarehouseManager) return Number(tr.to_location_id) === Number(user.location_id);
-    return isOwner || isIndiaManager;
+    if (tr.status !== 'in_transit' || isOwner) return false;
+    if (isWarehouseManager) return Number(tr.to_location_id) === Number(user?.location_id);
+    return Number(tr.to_location_id) === Number(user?.location_id) || (isIndiaManager && tr.transfer_type === 'india_to_mining');
   };
 
   return (
@@ -211,10 +329,18 @@ export default function TransfersPage({ mode }) {
                     <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] uppercase font-medium">
                       {tr.transport_mode}
                     </span>
+                    {tr.target_vehicle_name && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-semibold">
+                        <Truck className="w-3 h-3" />
+                        For Vehicle: {tr.target_vehicle_name}
+                        {tr.target_vehicle_chassis ? ` | Chassis: ${tr.target_vehicle_chassis}` : ''}
+                        {tr.target_vehicle_serial ? ` | SN: ${tr.target_vehicle_serial}` : ''}
+                      </span>
+                    )}
                   </div>
                   <div className="text-xs text-slate-600 mt-1">
                     <b>{tr.from_location_name}</b> → <b>{tr.to_location_name}</b>
-                    {' • '}Dispatched: {formatDate(tr.dispatch_date)}
+                    {' • '}{['pending_approval', 'approved'].includes(tr.status) ? 'Requested' : 'Dispatched'}: {formatDate(tr.dispatch_date)}
                     {tr.expected_arrival_date && ` • ETA: ${formatDate(tr.expected_arrival_date)}`}
                     {tr.received_date && (
                       <span className="text-emerald-700 font-semibold">
@@ -240,7 +366,17 @@ export default function TransfersPage({ mode }) {
                       onClick={() => handleApprove(tr.id)}
                       className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
                     >
-                      Approve & Dispatch
+                      Approve
+                    </button>
+                  )}
+
+                  {canDispatchApproved(tr) && (
+                    <button
+                      type="button"
+                      onClick={() => handleDispatch(tr.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                    >
+                      <Ship className="w-3.5 h-3.5" /> Mark In-Transit
                     </button>
                   )}
 
@@ -254,7 +390,7 @@ export default function TransfersPage({ mode }) {
                     </button>
                   )}
 
-                  {['in_transit', 'pending_approval'].includes(tr.status) && (isOwner || isIndiaManager) && (
+                  {['in_transit', 'pending_approval', 'approved'].includes(tr.status) && (isOwner || isIndiaManager) && (
                     <button
                       type="button"
                       onClick={async () => {
@@ -272,7 +408,7 @@ export default function TransfersPage({ mode }) {
                     </button>
                   )}
 
-                  {['draft', 'cancelled', 'pending_approval'].includes(tr.status) && (isOwner || isIndiaManager) && (
+                  {['draft', 'cancelled', 'pending_approval', 'approved'].includes(tr.status) && (isOwner || isIndiaManager) && (
                     <button
                       type="button"
                       onClick={async () => {
@@ -306,7 +442,14 @@ export default function TransfersPage({ mode }) {
                   <tbody className="divide-y divide-slate-100">
                     {(tr.items || []).map((it) => (
                       <tr key={it.id}>
-                        <td className="px-3 py-2 font-medium">{it.product_name} <span className="text-slate-400">({it.sku})</span></td>
+                        <td className="px-3 py-2 font-medium">
+                          <div>{it.product_name} <span className="text-slate-400">({it.sku})</span></div>
+                          {Array.isArray(it.serial_numbers) && it.serial_numbers.length > 0 && (
+                            <div className="text-[11px] font-mono text-blue-700 mt-0.5">
+                              Chassis: {it.serial_numbers.join(', ')}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-3 py-2 text-center font-semibold">{it.sent_qty} {it.unit}</td>
                         <td className="px-3 py-2 text-center text-emerald-700 font-semibold">{it.received_qty}</td>
                         <td className="px-3 py-2 text-center text-rose-600">{it.damaged_qty || 0}</td>
@@ -330,7 +473,15 @@ export default function TransfersPage({ mode }) {
                 required
                 disabled={isWarehouseManager || mode !== 'warehouse_to_warehouse'}
                 value={form.from_location_id}
-                onChange={(e) => setForm((f) => ({ ...f, from_location_id: e.target.value }))}
+                onChange={(e) => {
+                  const nextFromId = e.target.value;
+                  setForm((f) => ({
+                    ...f,
+                    from_location_id: nextFromId,
+                    to_location_id: String(f.to_location_id) === String(nextFromId) ? '' : f.to_location_id,
+                    items: [{ product_id: '', sent_qty: 1 }]
+                  }));
+                }}
                 className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100"
               >
                 <option value="">Select Source</option>
@@ -351,7 +502,7 @@ export default function TransfersPage({ mode }) {
               <select
                 required
                 value={form.to_location_id}
-                onChange={(e) => setForm((f) => ({ ...f, to_location_id: e.target.value }))}
+                onChange={(e) => setForm((f) => ({ ...f, to_location_id: e.target.value, target_vehicle_key: '' }))}
                 className="w-full px-3 py-2 text-sm border rounded-lg"
               >
                 <option value="">Select Destination</option>
@@ -361,22 +512,35 @@ export default function TransfersPage({ mode }) {
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Transport Mode</label>
-              <input
-                list="transport-modes"
-                value={form.transport_mode}
-                onChange={(e) => setForm((f) => ({ ...f, transport_mode: e.target.value }))}
-                className="w-full px-3 py-2 text-sm border rounded-lg"
-                placeholder="sea / air / road / custom"
-              />
-              <datalist id="transport-modes">
-                <option value="sea">Sea Freight</option>
-                <option value="air">Air Cargo</option>
-                <option value="road">Road Transport</option>
-                <option value="rail">Rail</option>
-              </datalist>
-            </div>
+            {mode === 'india_to_mining' && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  For Vehicle at Mining Site <span className="font-normal text-slate-400">(Optional — track spare parts sent for a specific vehicle)</span>
+                </label>
+                <select
+                  disabled={!form.to_location_id}
+                  value={form.target_vehicle_key}
+                  onChange={(e) => setForm((f) => ({ ...f, target_vehicle_key: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border rounded-lg disabled:bg-slate-100"
+                >
+                  <option value="">
+                    {!form.to_location_id
+                      ? 'Select Mining Site first'
+                      : miningTargetVehicles.length === 0
+                        ? 'General Mining Stock / Sending New Vehicle (no vehicles at site yet)'
+                        : 'General Mining Stock (not tied to a single vehicle)'}
+                  </option>
+                  {miningTargetVehicles.map((v) => (
+                    <option key={v.key} value={v.key}>{v.label}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <TransportModeSelect
+              value={form.transport_mode}
+              onChange={(val) => setForm((f) => ({ ...f, transport_mode: val }))}
+            />
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Expected Arrival</label>
               <input
@@ -422,51 +586,122 @@ export default function TransfersPage({ mode }) {
                 </button>
               </div>
             </div>
-            {form.items.map((it, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                <select
-                  required
-                  value={it.product_id}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setForm((f) => {
-                      const next = [...f.items];
-                      next[idx].product_id = v;
-                      return { ...f, items: next };
-                    });
-                  }}
-                  className="col-span-8 px-2.5 py-2 text-xs border rounded-lg"
-                >
-                  <option value="">Select Vehicle or Part</option>
-                  {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.sku})</option>)}
-                </select>
-                <input
-                  type="number"
-                  min="1"
-                  required
-                  value={it.sent_qty}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setForm((f) => {
-                      const next = [...f.items];
-                      next[idx].sent_qty = v;
-                      return { ...f, items: next };
-                    });
-                  }}
-                  className="col-span-3 px-2.5 py-2 text-xs border rounded-lg"
-                  placeholder="Qty"
-                />
-                {form.items.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, i) => i !== idx) }))}
-                    className="col-span-1 p-1.5 text-rose-500"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                )}
+            {form.from_location_id && sourceStockItems.length === 0 && (
+              <div className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                No products with available stock (&gt; 0) at this source location.
               </div>
-            ))}
+            )}
+            {form.items.map((it, idx) => {
+              const rowOptions = getRowProductOptions(it.product_id);
+              const selectedOpt = rowOptions.find((o) => String(o.product_id) === String(it.product_id));
+              const availableSerials = selectedOpt?.requires_serial
+                ? vehicleUnits.filter(
+                    (v) =>
+                      String(v.current_location_id) === String(form.from_location_id) &&
+                      String(v.product_id) === String(it.product_id) &&
+                      v.status === 'in_stock'
+                  )
+                : [];
+              const pickedSerials = Array.isArray(it.serial_numbers) ? it.serial_numbers : [];
+              return (
+                <div key={idx} className="space-y-1.5">
+                  <div className="grid grid-cols-12 gap-2 items-center">
+                    <select
+                      required
+                      value={it.product_id}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setForm((f) => {
+                          const next = [...f.items];
+                          next[idx] = { ...next[idx], product_id: v, serial_numbers: [] };
+                          return { ...f, items: next };
+                        });
+                      }}
+                      className="col-span-8 px-2.5 py-2 text-xs border rounded-lg"
+                    >
+                      <option value="">
+                        {!form.from_location_id
+                          ? 'Select Source Location First'
+                          : sourceStockItems.length === 0
+                            ? 'No available stock at selected source'
+                            : 'Select Available Product'}
+                      </option>
+                      {rowOptions.map((opt) => (
+                        <option key={opt.product_id} value={opt.product_id}>
+                          {isCompatibleWithTarget(opt) ? '✓ ' : ''}{opt.product_name} ({opt.sku}) — Avail: {opt.available_qty} {opt.unit}{isCompatibleWithTarget(opt) ? ' [Fits Vehicle]' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="1"
+                      max={selectedOpt && selectedOpt.available_qty > 0 ? selectedOpt.available_qty : undefined}
+                      required
+                      value={it.sent_qty}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setForm((f) => {
+                          const next = [...f.items];
+                          next[idx].sent_qty = v;
+                          return { ...f, items: next };
+                        });
+                      }}
+                      className="col-span-3 px-2.5 py-2 text-xs border rounded-lg"
+                      placeholder="Qty"
+                    />
+                    {form.items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, i) => i !== idx) }))}
+                        className="col-span-1 p-1.5 text-rose-500"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {availableSerials.length > 0 && (
+                    <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-600">
+                        Select Specific Chassis No to Dispatch <span className="font-normal text-slate-400">(optional — {pickedSerials.length} selected)</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                        {availableSerials.map((vu) => {
+                          const active = pickedSerials.includes(vu.chassis_no);
+                          return (
+                            <button
+                              key={vu.id}
+                              type="button"
+                              onClick={() => {
+                                setForm((f) => {
+                                  const next = [...f.items];
+                                  const curr = Array.isArray(next[idx].serial_numbers) ? next[idx].serial_numbers : [];
+                                  const updated = active
+                                    ? curr.filter((c) => c !== vu.chassis_no)
+                                    : [...curr, vu.chassis_no];
+                                  next[idx] = {
+                                    ...next[idx],
+                                    serial_numbers: updated,
+                                    sent_qty: updated.length > 0 ? updated.length : next[idx].sent_qty
+                                  };
+                                  return { ...f, items: next };
+                                });
+                              }}
+                              className={`px-2 py-0.5 rounded text-[11px] font-mono border transition ${
+                                active
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              {vu.chassis_no}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
 
           <div>

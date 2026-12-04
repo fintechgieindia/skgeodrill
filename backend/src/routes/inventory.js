@@ -1,8 +1,9 @@
 const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requireRoles, requirePermission, isWarehouseScoped } = require('../middleware/auth');
-const { ensureStockRow, logStockMovement } = require('../utils/helpers');
+const { ensureStockRow, logStockMovement, generateNextVehicleUnits } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
+const { notifyStockAdjusted } = require('../utils/mailer');
 
 const router = express.Router();
 
@@ -131,13 +132,28 @@ router.post('/adjust', authenticate, requirePermission('mod:inventory', 'owner',
         if (prodRows[0]?.requires_serial) {
           const serials = Array.isArray(serial_numbers) ? serial_numbers.filter(Boolean) : [];
           const unitStatus = locRows[0]?.type === 'mining_area' ? 'deployed_mining' : 'in_stock';
-          for (let i = 0; i < delta; i++) {
-            const chassisNo = serials[i] || `${prodRows[0].sku}-OPEN-${Date.now().toString().slice(-4)}-${i + 1}`;
+          const generatedUnits = await generateNextVehicleUnits(conn, Number(product_id), prodRows[0].sku, delta, serials);
+          for (const unit of generatedUnits) {
             await conn.query(
-              `INSERT INTO vehicle_units (product_id, chassis_no, current_location_id, status)
-               VALUES (?, ?, ?, ?)`,
-              [Number(product_id), chassisNo, targetLocId, unitStatus]
+              `INSERT INTO vehicle_units (product_id, chassis_no, serial_no, current_location_id, status)
+               VALUES (?, ?, ?, ?, ?)`,
+              [Number(product_id), unit.chassisNo, unit.serialNo, targetLocId, unitStatus]
             );
+          }
+        }
+      } else if (delta < 0) {
+        const [prodRows] = await conn.query('SELECT requires_serial FROM products WHERE id = ?', [Number(product_id)]);
+        if (prodRows[0]?.requires_serial) {
+          const removeCount = Math.abs(delta);
+          const [toRemove] = await conn.query(
+            `SELECT id FROM vehicle_units
+             WHERE product_id = ? AND current_location_id = ? AND status IN ('in_stock', 'deployed_mining')
+             ORDER BY (chassis_no LIKE '%-OPEN-%') DESC, id DESC
+             LIMIT ?`,
+            [Number(product_id), targetLocId, removeCount]
+          );
+          if (toRemove.length) {
+            await conn.query('DELETE FROM vehicle_units WHERE id IN (?)', [toRemove.map((r) => r.id)]);
           }
         }
       }
@@ -163,9 +179,21 @@ router.post('/adjust', authenticate, requirePermission('mod:inventory', 'owner',
 
     await conn.commit();
     await recordAudit(req.user, 'STOCK_ADJUSTED', 'inventory_stock', Number(product_id), `Location ${targetLocId}, delta ${qty_delta || 0}`);
+    if (qty_delta !== undefined && Number(qty_delta) !== 0) {
+      notifyStockAdjusted({
+        locationId: targetLocId,
+        productId: Number(product_id),
+        qtyDelta: Number(qty_delta),
+        remarks,
+        actorName: req.user.name
+      });
+    }
     res.json({ message: 'Stock updated successfully' });
   } catch (err) {
     await conn.rollback();
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: 'Duplicate chassis / serial number. Each vehicle must have a unique chassis number.' });
+    }
     res.status(500).json({ message: 'Failed to adjust stock', error: err.message });
   } finally {
     conn.release();
@@ -219,8 +247,11 @@ router.get('/vehicles', authenticate, async (req, res) => {
 });
 
 // POST register a new vehicle unit manually
-router.post('/vehicles', authenticate, requireRoles('owner', 'india_manager'), async (req, res) => {
+router.post('/vehicles', authenticate, requirePermission('mod:inventory', 'owner', 'india_manager'), async (req, res) => {
   try {
+    if (isWarehouseScoped(req.user)) {
+      return res.status(403).json({ message: 'Use Live Stock → + Add Opening Stock to register vehicles at your location' });
+    }
     const { product_id, chassis_no, engine_no, serial_no, current_location_id, status, notes } = req.body;
     if (!product_id || !chassis_no || !current_location_id) {
       return res.status(400).json({ message: 'Product, chassis number, and location are required' });
@@ -233,22 +264,50 @@ router.post('/vehicles', authenticate, requireRoles('owner', 'india_manager'), a
     await recordAudit(req.user, 'VEHICLE_UNIT_CREATED', 'vehicle_unit', result.insertId, `Chassis ${chassis_no}`);
     res.status(201).json({ id: result.insertId, message: 'Vehicle unit registered' });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: `Chassis number "${req.body.chassis_no}" already exists.` });
+    }
     res.status(500).json({ message: 'Failed to create vehicle unit', error: err.message });
   }
 });
 
-// PATCH update vehicle unit status/notes
-router.patch('/vehicles/:id', authenticate, requireRoles('owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
+// PATCH update vehicle unit chassis / engine / serial / status / notes
+router.patch('/vehicles/:id', authenticate, requirePermission('mod:inventory', 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   try {
-    const { status, notes, engine_no, serial_no } = req.body;
-    await pool.query(
-      `UPDATE vehicle_units SET status = COALESCE(?, status), notes = COALESCE(?, notes),
-       engine_no = COALESCE(?, engine_no), serial_no = COALESCE(?, serial_no)
-       WHERE id = ?`,
-      [status || null, notes ?? null, engine_no ?? null, serial_no ?? null, Number(req.params.id)]
+    const id = Number(req.params.id);
+    const { chassis_no, status, notes, engine_no, serial_no } = req.body;
+    const scopedLocId = isWarehouseScoped(req.user) ? req.user.location_id : null;
+    if (chassis_no !== undefined && !String(chassis_no).trim()) {
+      return res.status(400).json({ message: 'Chassis number cannot be empty' });
+    }
+
+    const [result] = await pool.query(
+      `UPDATE vehicle_units
+       SET chassis_no = COALESCE(?, chassis_no),
+           status = COALESCE(?, status),
+           notes = COALESCE(?, notes),
+           engine_no = COALESCE(?, engine_no),
+           serial_no = COALESCE(?, serial_no)
+       WHERE id = ?${scopedLocId ? ' AND current_location_id = ?' : ''}`,
+      [
+        chassis_no !== undefined ? String(chassis_no).trim() : null,
+        status || null,
+        notes !== undefined ? (notes || null) : null,
+        engine_no !== undefined ? (engine_no || null) : null,
+        serial_no !== undefined ? (serial_no || null) : null,
+        id,
+        ...(scopedLocId ? [scopedLocId] : [])
+      ]
     );
+    if (!result.affectedRows) {
+      return res.status(404).json({ message: 'Vehicle unit not found or outside your assigned location' });
+    }
+    await recordAudit(req.user, 'VEHICLE_UNIT_UPDATED', 'vehicle_unit', id, chassis_no ? `Chassis -> ${chassis_no}` : `Updated unit ${id}`);
     res.json({ message: 'Vehicle unit updated' });
   } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: `Chassis number "${req.body.chassis_no}" already exists.` });
+    }
     res.status(500).json({ message: 'Failed to update vehicle unit', error: err.message });
   }
 });
@@ -289,11 +348,19 @@ router.get('/ledger', authenticate, async (req, res) => {
     }
 
     const [rows] = await pool.query(`
-      SELECT sl.*, l.name AS location_name, p.sku, p.name AS product_name, u.name AS created_by_name
+      SELECT sl.*, l.name AS location_name, p.sku, p.name AS product_name, u.name AS created_by_name,
+             COALESCE(fl.name, sup.name) AS source_name,
+             COALESCE(tl.name, pol.name, l.name) AS destination_name
       FROM stock_ledger sl
       JOIN locations l ON sl.location_id = l.id
       JOIN products p ON sl.product_id = p.id
       LEFT JOIN users u ON sl.created_by = u.id
+      LEFT JOIN transfers t ON sl.reference_type IN ('transfer', 'transfer_cancel') AND sl.reference_id = t.id
+      LEFT JOIN locations fl ON t.from_location_id = fl.id
+      LEFT JOIN locations tl ON t.to_location_id = tl.id
+      LEFT JOIN purchase_orders po ON sl.reference_type = 'purchase_order' AND sl.reference_id = po.id
+      LEFT JOIN suppliers sup ON po.supplier_id = sup.id
+      LEFT JOIN locations pol ON po.destination_location_id = pol.id
       ${where}
       ORDER BY sl.created_at DESC
       LIMIT 200

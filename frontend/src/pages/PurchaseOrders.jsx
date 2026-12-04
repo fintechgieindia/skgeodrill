@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ShoppingCart, Plus, CheckCircle2, Trash2, FileText, Download, Pencil } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ShoppingCart, Plus, CheckCircle2, Trash2, FileText, FileSpreadsheet, Download, Pencil, Search, X } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
@@ -46,11 +46,15 @@ function getPoSummary(po) {
 }
 
 export default function PurchaseOrders() {
-  const { refreshBadges } = useAuth();
+  const { refreshBadges, company } = useAuth();
   const [orders, setOrders] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [products, setProducts] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [supplierFilter, setSupplierFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [openCreate, setOpenCreate] = useState(false);
   const [quickSupOpen, setQuickSupOpen] = useState(false);
   const [quickProdOpen, setQuickProdOpen] = useState(false);
@@ -224,7 +228,29 @@ export default function PurchaseOrders() {
     }
   };
 
-  const buildExportRows = () => orders.map((po, idx) => {
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return orders.filter((po) => {
+      if (supplierFilter && String(po.supplier_id) !== String(supplierFilter)) return false;
+      const ordDate = po.order_date ? String(po.order_date).slice(0, 10) : '';
+      if (dateFrom && (!ordDate || ordDate < dateFrom)) return false;
+      if (dateTo && (!ordDate || ordDate > dateTo)) return false;
+      if (!q) return true;
+      const hay = [
+        po.po_number,
+        po.supplier_name,
+        po.destination_name,
+        po.notes,
+        ...(po.items || []).flatMap((it) => [it.product_name, it.sku])
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [orders, searchQuery, supplierFilter, dateFrom, dateTo]);
+
+  const buildExportRows = () => filteredOrders.map((po, idx) => {
     const summary = getPoSummary(po);
     const orderedQty = (po.items || []).reduce((s, it) => s + Number(it.ordered_qty || 0), 0);
     const receivedQty = (po.items || []).reduce((s, it) => s + Number(it.received_qty || 0), 0);
@@ -252,12 +278,12 @@ export default function PurchaseOrders() {
   });
 
   const handleExportCSV = () => {
-    if (!orders.length) return;
+    if (!filteredOrders.length) return;
     downloadCSV(`purchase_orders${statusFilter ? `_${statusFilter}` : ''}.csv`, buildExportRows());
   };
 
   const handleExportPDF = () => {
-    if (!orders.length) return;
+    if (!filteredOrders.length) return;
     const rows = buildExportRows();
     const fmtNum = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     downloadPDF({
@@ -304,17 +330,17 @@ export default function PurchaseOrders() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={!orders.length}
+            disabled={!filteredOrders.length}
             onClick={handleExportCSV}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 disabled:opacity-50"
           >
-            <Download className="w-3.5 h-3.5" /> Export CSV
+            <FileSpreadsheet className="w-3.5 h-3.5" /> Export CSV
           </button>
           <button
             type="button"
-            disabled={!orders.length}
+            disabled={!filteredOrders.length}
             onClick={handleExportPDF}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 disabled:opacity-50"
           >
             <FileText className="w-3.5 h-3.5" /> Export PDF
           </button>
@@ -328,24 +354,90 @@ export default function PurchaseOrders() {
         </div>
       </div>
 
-      {/* Status Filter Pills */}
-      <div className="flex flex-wrap gap-2">
-        {['', 'ordered', 'in_transit', 'partially_received', 'received'].map((st) => (
-          <button
-            key={st || 'all'}
-            type="button"
-            onClick={() => setStatusFilter(st)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border capitalize ${
-              statusFilter === st ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300'
-            }`}
+      {/* Search, Filters & Status Pills */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="relative lg:col-span-2">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search PO #, supplier, product or SKU..."
+              className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-lg"
+            />
+          </div>
+          <select
+            value={supplierFilter}
+            onChange={(e) => setSupplierFilter(e.target.value)}
+            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
           >
-            {st ? st.replace(/_/g, ' ') : 'All POs'}
-          </button>
-        ))}
+            <option value="">All Suppliers</option>
+            {suppliers.map((s) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </select>
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            title="Order Date From"
+            className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
+          />
+          <div className="flex items-center gap-2">
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              title="Order Date To"
+              className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg"
+            />
+            {(searchQuery || supplierFilter || dateFrom || dateTo || statusFilter) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSupplierFilter('');
+                  setDateFrom('');
+                  setDateTo('');
+                  setStatusFilter('');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 border border-slate-300 rounded-lg"
+                title="Reset Filters"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap gap-2">
+            {['', 'ordered', 'in_transit', 'partially_received', 'received'].map((st) => (
+              <button
+                key={st || 'all'}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border capitalize ${
+                  statusFilter === st ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                {st ? st.replace(/_/g, ' ') : 'All POs'}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] font-medium text-slate-500">
+            Showing {filteredOrders.length} of {orders.length} POs
+          </span>
+        </div>
       </div>
 
       <div className="space-y-4">
-        {orders.map((po) => {
+        {filteredOrders.length === 0 ? (
+          <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-xs text-slate-500">
+            No purchase orders match the selected search or filters.
+          </div>
+        ) : filteredOrders.map((po) => {
           const summary = getPoSummary(po);
           return (
           <div key={po.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
@@ -409,7 +501,7 @@ export default function PurchaseOrders() {
                 <button
                   type="button"
                   onClick={() => downloadPOInvoicePDF(po)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100"
                   title="Download PO Invoice PDF"
                 >
                   <Download className="w-3.5 h-3.5" /> PDF
@@ -778,6 +870,23 @@ export default function PurchaseOrders() {
                     </div>
                   </div>
                 </div>
+                {line.requires_serial && qtyNow > 0 && (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Chassis / Rig Numbers <span className="font-normal text-slate-400">(comma separated for {qtyNow} unit{qtyNow > 1 ? 's' : ''}, optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={line.serials_text || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setReceiveLines((prev) => prev.map((x, i) => (i === idx ? { ...x, serials_text: val } : x)));
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs border rounded font-mono"
+                      placeholder="e.g. C200-01, C200-02 (leave blank to auto-generate)"
+                    />
+                  </div>
+                )}
               </div>
             );
           })}
@@ -842,9 +951,18 @@ export default function PurchaseOrders() {
           return (
             <div className="space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-4 p-4 rounded-xl bg-slate-900 text-white">
-                <div>
-                  <div className="text-lg font-bold tracking-tight">SK GRO DRILL</div>
-                  <div className="text-xs text-slate-300 mt-0.5">Purchase Order / Supplier Invoice</div>
+                <div className="flex items-center gap-3">
+                  {company?.logo_data && (
+                    <img
+                      src={company.logo_data}
+                      alt={company.company_name || 'Company Logo'}
+                      className="w-10 h-10 rounded-lg object-contain bg-white p-0.5 shrink-0"
+                    />
+                  )}
+                  <div>
+                    <div className="text-lg font-bold tracking-tight uppercase">{company?.company_name || 'SK GRO DRILL'}</div>
+                    <div className="text-xs text-slate-300 mt-0.5">Purchase Order / Supplier Invoice</div>
+                  </div>
                 </div>
                 <div className="text-right">
                   <div className="text-sm font-bold text-blue-300">{invoicePo.po_number}</div>
@@ -872,7 +990,7 @@ export default function PurchaseOrders() {
 
                 <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
                   <div className="font-bold text-blue-700 uppercase text-[11px]">Deliver To / Order Info</div>
-                  <div className="text-sm font-bold text-slate-900">SK Gro Drill — {invoicePo.destination_name}</div>
+                  <div className="text-sm font-bold text-slate-900">{company?.company_name || 'SK Gro Drill'} — {invoicePo.destination_name}</div>
                   {(invoicePo.destination_address || invoicePo.destination_city || invoicePo.destination_country) && (
                     <div className="text-slate-600">
                       {[invoicePo.destination_address, invoicePo.destination_city, invoicePo.destination_country].filter(Boolean).join(', ')}
@@ -970,7 +1088,7 @@ export default function PurchaseOrders() {
                 <button
                   type="button"
                   onClick={() => downloadPOInvoicePDF(invoicePo)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-rose-300 bg-rose-50 text-rose-700 rounded-lg hover:bg-rose-100"
                 >
                   <Download className="w-3.5 h-3.5" /> Download PDF Invoice
                 </button>

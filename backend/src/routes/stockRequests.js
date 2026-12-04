@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const { authenticate, requirePermission, isWarehouseScoped } = require('../middleware/auth');
 const { generateNextCode, getSetting } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
+const { notifyStockRequest } = require('../utils/mailer');
 
 const router = express.Router();
 
@@ -59,7 +60,7 @@ router.get('/', authenticate, async (req, res) => {
   }
 });
 
-router.post('/', authenticate, async (req, res) => {
+router.post('/', authenticate, requirePermission(['mod:stock_requests', 'mod:transfers_exports'], 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   const conn = await pool.getConnection();
   try {
     const { requesting_location_id, target_source_location_id, priority, needed_by, notes, items } = req.body;
@@ -95,6 +96,7 @@ router.post('/', authenticate, async (req, res) => {
 
     await conn.commit();
     await recordAudit(req.user, 'STOCK_REQUEST_CREATED', 'stock_request', requestId, `${requestNumber} submitted`);
+    notifyStockRequest(requestId, 'stock_request_created', req.user.name);
     res.status(201).json({ id: requestId, request_number: requestNumber, message: 'Stock request submitted' });
   } catch (err) {
     await conn.rollback();
@@ -115,13 +117,14 @@ router.patch('/:id/review', authenticate, requirePermission(['mod:transfers_expo
       [status, req.user.id, Number(req.params.id)]
     );
     await recordAudit(req.user, 'STOCK_REQUEST_REVIEWED', 'stock_request', Number(req.params.id), `Status -> ${status}`);
+    notifyStockRequest(Number(req.params.id), 'stock_request_reviewed', req.user.name);
     res.json({ message: `Stock request marked ${status}` });
   } catch (err) {
     res.status(500).json({ message: 'Failed to review request', error: err.message });
   }
 });
 
-router.delete('/:id', authenticate, async (req, res) => {
+router.delete('/:id', authenticate, requirePermission(['mod:stock_requests', 'mod:transfers_exports'], 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   try {
     const id = Number(req.params.id);
     const [rows] = await pool.query('SELECT status, requesting_location_id, request_number FROM stock_requests WHERE id = ?', [id]);

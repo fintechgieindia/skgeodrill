@@ -4,7 +4,7 @@ const { authenticate, requirePermission, isWarehouseScoped } = require('../middl
 
 const router = express.Router();
 
-router.get('/stock', authenticate, async (req, res) => {
+router.get('/stock', authenticate, requirePermission('mod:reports_stock', 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   try {
     const scopedLocId = isWarehouseScoped(req.user) ? req.user.location_id : null;
     const { location_id, category } = req.query;
@@ -87,7 +87,7 @@ router.get('/procurement', authenticate, requirePermission('mod:reports_procurem
   }
 });
 
-router.get('/expenses', authenticate, async (req, res) => {
+router.get('/expenses', authenticate, requirePermission('mod:reports_expenses', 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   try {
     const scopedLocId = isWarehouseScoped(req.user) ? req.user.location_id : null;
     const { location_id, scope, start_date, end_date } = req.query;
@@ -131,6 +131,124 @@ router.get('/expenses', authenticate, async (req, res) => {
     res.json({ rows });
   } catch (err) {
     res.status(500).json({ message: 'Failed to generate expense report', error: err.message });
+  }
+});
+
+router.get('/transfers', authenticate, requirePermission(['mod:reports_transfers', 'mod:reports_stock'], 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
+  try {
+    const scopedLocId = isWarehouseScoped(req.user) ? req.user.location_id : null;
+    const { location_id, transfer_type, status, start_date, end_date } = req.query;
+    const params = [];
+    let where = 'WHERE 1=1';
+
+    if (scopedLocId) {
+      where += " AND (t.from_location_id = ? OR (t.to_location_id = ? AND t.status NOT IN ('pending_approval', 'approved')))";
+      params.push(scopedLocId, scopedLocId);
+    } else if (location_id) {
+      where += ' AND (t.from_location_id = ? OR t.to_location_id = ?)';
+      params.push(Number(location_id), Number(location_id));
+    }
+    if (transfer_type) {
+      where += ' AND t.transfer_type = ?';
+      params.push(transfer_type);
+    }
+    if (status) {
+      where += ' AND t.status = ?';
+      params.push(status);
+    }
+    if (start_date) {
+      where += ' AND t.dispatch_date >= ?';
+      params.push(start_date);
+    }
+    if (end_date) {
+      where += ' AND t.dispatch_date <= ?';
+      params.push(end_date);
+    }
+
+    const [rows] = await pool.query(`
+      SELECT t.id AS _transfer_id,
+             t.transfer_number,
+             t.transfer_type,
+             t.status,
+             fl.name AS from_location,
+             tl.name AS to_location,
+             COALESCE(
+               CONCAT(tvp.name, CASE WHEN vu.chassis_no IS NOT NULL THEN CONCAT(' (', vu.chassis_no, ')') ELSE '' END),
+               '-'
+             ) AS target_vehicle,
+             t.transport_mode,
+             DATE_FORMAT(t.dispatch_date, '%Y-%m-%d') AS dispatch_date,
+             DATE_FORMAT(t.expected_arrival_date, '%Y-%m-%d') AS expected_eta,
+             DATE_FORMAT(t.received_date, '%Y-%m-%d %h:%i %p') AS received_date,
+             COALESCE((SELECT SUM(e.amount_inr) FROM expenses e WHERE e.transfer_id = t.id), 0) AS logistics_expense_inr,
+             t.tracking_number
+      FROM transfers t
+      JOIN locations fl ON t.from_location_id = fl.id
+      JOIN locations tl ON t.to_location_id = tl.id
+      LEFT JOIN vehicle_units vu ON t.target_vehicle_unit_id = vu.id
+      LEFT JOIN products tvp ON COALESCE(vu.product_id, t.target_vehicle_product_id) = tvp.id
+      ${where}
+      ORDER BY t.created_at DESC
+    `, params);
+
+    const itemsByTransfer = {};
+    if (rows.length) {
+      const transferIds = rows.map((r) => r._transfer_id);
+      const [itemRows] = await pool.query(`
+        SELECT ti.transfer_id, p.name AS product_name, p.unit, ti.sent_qty, ti.received_qty, ti.damaged_qty, ti.serial_numbers
+        FROM transfer_items ti
+        JOIN products p ON ti.product_id = p.id
+        WHERE ti.transfer_id IN (?)
+        ORDER BY ti.id ASC
+      `, [transferIds]);
+
+      for (const it of itemRows) {
+        if (!itemsByTransfer[it.transfer_id]) itemsByTransfer[it.transfer_id] = [];
+        let serials = it.serial_numbers;
+        if (typeof serials === 'string') {
+          try { serials = JSON.parse(serials); } catch { serials = []; }
+        }
+        itemsByTransfer[it.transfer_id].push({
+          ...it,
+          serials: Array.isArray(serials) ? serials.filter(Boolean) : []
+        });
+      }
+    }
+
+    const formattedRows = rows.map((r) => {
+      const items = itemsByTransfer[r._transfer_id] || [];
+      const itemsSummary = items.length
+        ? items.map((it) => `${it.product_name} (${it.sent_qty} ${it.unit})`).join(', ')
+        : '-';
+      const allChassis = items.flatMap((it) => it.serials);
+      const sentQty = items.reduce((s, it) => s + Number(it.sent_qty || 0), 0);
+      const receivedQty = items.reduce((s, it) => s + Number(it.received_qty || 0), 0);
+      const damagedQty = items.reduce((s, it) => s + Number(it.damaged_qty || 0), 0);
+
+      return {
+        transfer_number: r.transfer_number,
+        transfer_type: r.transfer_type,
+        status: r.status,
+        from_location: r.from_location,
+        to_location: r.to_location,
+        target_vehicle: r.target_vehicle,
+        chassis_numbers: allChassis.length ? allChassis.join(', ') : '-',
+        transport_mode: r.transport_mode,
+        dispatch_date: r.dispatch_date,
+        expected_eta: r.expected_eta,
+        received_date: r.received_date,
+        items_summary: itemsSummary,
+        sent_qty: sentQty,
+        received_qty: receivedQty,
+        damaged_qty: damagedQty,
+        logistics_expense_inr: r.logistics_expense_inr,
+        tracking_number: r.tracking_number
+      };
+    });
+
+    res.json({ rows: formattedRows });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to generate transfer report', error: err.message });
   }
 });
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Truck, Plus, Search, Trash2 } from 'lucide-react';
+import { Truck, Plus, Search, Trash2, Edit2 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
@@ -13,6 +13,8 @@ export default function VehicleTracker() {
   const [locations, setLocations] = useState([]);
   const [filters, setFilters] = useState({ location_id: '', status: '', search: '' });
   const [openAdd, setOpenAdd] = useState(false);
+  const [editingUnit, setEditingUnit] = useState(null);
+  const [editForm, setEditForm] = useState({ chassis_no: '', engine_no: '', serial_no: '', notes: '' });
   const [quickProdOpen, setQuickProdOpen] = useState(false);
   const [quickLocOpen, setQuickLocOpen] = useState(false);
   const [form, setForm] = useState({
@@ -47,8 +49,33 @@ export default function VehicleTracker() {
   };
 
   const handleStatusChange = async (id, status) => {
-    await api.patch(`/inventory/vehicles/${id}`, { status });
-    load();
+    try {
+      await api.patch(`/inventory/vehicles/${id}`, { status });
+      load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to update status');
+    }
+  };
+
+  const openEditUnit = (v) => {
+    setEditingUnit(v);
+    setEditForm({
+      chassis_no: v.chassis_no || '',
+      engine_no: v.engine_no || '',
+      serial_no: v.serial_no || '',
+      notes: v.notes || ''
+    });
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    try {
+      await api.patch(`/inventory/vehicles/${editingUnit.id}`, editForm);
+      setEditingUnit(null);
+      load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to update vehicle unit');
+    }
   };
 
   return (
@@ -112,18 +139,24 @@ export default function VehicleTracker() {
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
-                <th className="px-4 py-3">Chassis No</th>
+                <th className="px-4 py-3 text-center w-14">S.No</th>
+                <th className="px-4 py-3">Chassis / Rig No</th>
                 <th className="px-4 py-3">Vehicle Model</th>
                 <th className="px-4 py-3">Engine / Serial</th>
                 <th className="px-4 py-3">Current Location</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Update Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {vehicles.map((v) => (
+              {vehicles.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-500">No vehicle units found.</td>
+                </tr>
+              ) : vehicles.map((v, idx) => (
                 <tr key={v.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-bold text-slate-900">{v.chassis_no}</td>
+                  <td className="px-4 py-3 text-center font-semibold text-slate-500">{idx + 1}</td>
+                  <td className="px-4 py-3 font-mono font-bold text-blue-700">{v.chassis_no}</td>
                   <td className="px-4 py-3">
                     <div className="font-semibold">{v.product_name}</div>
                     <div className="text-[11px] text-slate-400">{v.vehicle_model}</div>
@@ -136,6 +169,14 @@ export default function VehicleTracker() {
                   <td className="px-4 py-3"><StatusBadge status={v.status} /></td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openEditUnit(v)}
+                        title="Edit Chassis / Engine / Serial No"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 text-[11px] font-medium"
+                      >
+                        <Edit2 className="w-3 h-3" /> Edit
+                      </button>
                       <select
                         value={v.status}
                         onChange={(e) => handleStatusChange(v.id, e.target.value)}
@@ -173,6 +214,57 @@ export default function VehicleTracker() {
           </table>
         </div>
       </div>
+
+      <Modal open={!!editingUnit} onClose={() => setEditingUnit(null)} title={`Edit Vehicle — ${editingUnit?.product_name || ''}`} maxWidth="max-w-md">
+        {editingUnit && (
+          <form onSubmit={handleSaveEdit} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Chassis / Rig Number *</label>
+              <input
+                type="text"
+                required
+                value={editForm.chassis_no}
+                onChange={(e) => setEditForm((f) => ({ ...f, chassis_no: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
+                placeholder="e.g. RIG-01 or C200-M1-001"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Engine Number</label>
+                <input
+                  type="text"
+                  value={editForm.engine_no}
+                  onChange={(e) => setEditForm((f) => ({ ...f, engine_no: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Serial Number</label>
+                <input
+                  type="text"
+                  value={editForm.serial_no}
+                  onChange={(e) => setEditForm((f) => ({ ...f, serial_no: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
+              <input
+                type="text"
+                value={editForm.notes}
+                onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingUnit(null)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+              <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Save Changes</button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       <Modal open={openAdd} onClose={() => setOpenAdd(false)} title="Register Serialized Vehicle Unit">
         <form onSubmit={handleCreate} className="space-y-4">

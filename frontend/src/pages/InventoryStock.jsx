@@ -177,6 +177,7 @@ export default function InventoryStock() {
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                <th className="px-4 py-3 text-center w-14">S.No</th>
                 <th className="px-4 py-3">Location</th>
                 <th className="px-4 py-3">SKU / ID</th>
                 <th className="px-4 py-3">Product Name</th>
@@ -192,14 +193,15 @@ export default function InventoryStock() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={11} className="p-8 text-center text-slate-500">Loading stock...</td></tr>
+                <tr><td colSpan={12} className="p-8 text-center text-slate-500">Loading stock...</td></tr>
               ) : stock.length === 0 ? (
-                <tr><td colSpan={11} className="p-8 text-center text-slate-500">No inventory matching filters.</td></tr>
+                <tr><td colSpan={12} className="p-8 text-center text-slate-500">No inventory matching filters.</td></tr>
               ) : (
-                stock.map((row) => {
+                stock.map((row, idx) => {
                   const isLow = Number(row.available_qty) < Number(row.min_stock_level);
                   return (
                     <tr key={`${row.location_id}-${row.product_id}`} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 text-center font-semibold text-slate-500">{idx + 1}</td>
                       <td className="px-4 py-3 font-semibold text-slate-800">{row.location_name}</td>
                       <td className="px-4 py-3 font-mono font-semibold text-blue-700 whitespace-nowrap">{row.sku}</td>
                       <td className="px-4 py-3 font-semibold text-slate-900">{row.product_name}</td>
@@ -363,6 +365,20 @@ export default function InventoryStock() {
                 className="w-full px-3 py-2 text-sm border rounded-lg"
               />
             </div>
+            {products.find((p) => String(p.id) === String(openingForm.product_id))?.requires_serial ? (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Chassis / Rig Numbers <span className="font-normal text-slate-400">(comma separated, optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={openingForm.serials_text}
+                  onChange={(e) => setOpeningForm((f) => ({ ...f, serials_text: e.target.value }))}
+                  className="w-full px-3 py-2 text-sm border rounded-lg font-mono"
+                  placeholder="e.g. C200-01, C200-02 (leave blank to auto-generate)"
+                />
+              </div>
+            ) : null}
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold text-slate-700 mb-1">Remarks</label>
               <input

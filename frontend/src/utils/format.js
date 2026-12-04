@@ -126,6 +126,15 @@ export function parseCSV(text) {
 /**
  * Generates and downloads a styled PDF table document with auto A4/A3 sizing.
  */
+function getSavedCompany() {
+  try {
+    const raw = localStorage.getItem('di_company');
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function downloadPDF({
   title,
   subtitle,
@@ -135,6 +144,11 @@ export function downloadPDF({
   columnStyles = {},
   filename = 'export.pdf'
 }) {
+  const co = getSavedCompany();
+  const brandName = co.company_name || 'SK Gro Drill';
+  const resolvedTitle = title
+    ? title.replace(/^SK Gro Drill\b/i, brandName)
+    : `${brandName} Report`;
   const isWide = columns.length > 11;
   const orientation = columns.length > 6 ? 'landscape' : 'portrait';
   const doc = new jsPDF({
@@ -152,7 +166,7 @@ export function downloadPDF({
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(255, 255, 255);
-  doc.text(title || 'SK Gro Drill Report', marginX, 10);
+  doc.text(resolvedTitle, marginX, 10);
 
   if (subtitle) {
     doc.setFont('helvetica', 'normal');
@@ -200,7 +214,7 @@ export function downloadPDF({
       doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
       doc.text(
-        `SK Gro Drill • Page ${data.pageNumber} of ${pageCount}`,
+        `${brandName} • Page ${data.pageNumber} of ${pageCount}`,
         pageWidth - marginX,
         doc.internal.pageSize.getHeight() - 5,
         { align: 'right' }
@@ -224,6 +238,8 @@ function formatPdfMoney(value, currency = 'INR') {
  */
 export function downloadPOInvoicePDF(po) {
   if (!po) return;
+  const co = getSavedCompany();
+  const brandName = co.company_name || 'SK Gro Drill';
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const currency = po.currency || 'INR';
   const items = po.items || [];
@@ -248,11 +264,11 @@ export function downloadPOInvoicePDF(po) {
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(18);
   doc.setFont('helvetica', 'bold');
-  doc.text('SK GRO DRILL', 14, 14);
+  doc.text(brandName.toUpperCase(), 14, 14);
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.setTextColor(148, 163, 184);
-  doc.text('Drilling Vehicles & Spare Parts Inventory ERP', 14, 20);
+  doc.text(co.tagline || 'Drilling Vehicles & Spare Parts Inventory ERP', 14, 20);
   doc.text('Purchase Order & Supplier Invoice Document', 14, 25);
 
   // Right side PO badge
@@ -282,7 +298,7 @@ export function downloadPOInvoicePDF(po) {
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(10);
   doc.text(po.supplier_name || '-', 18, 50);
-  doc.text(`SK Gro Drill - ${po.destination_name || 'India Main Hub'}`, 112, 50);
+  doc.text(`${brandName} - ${po.destination_name || 'India Main Hub'}`, 112, 50);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
@@ -394,8 +410,50 @@ export function downloadPOInvoicePDF(po) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Created By: ${po.created_by_name || 'SK Gro Drill Admin'}`, 14, footerY);
+  doc.text(`Created By: ${po.created_by_name || `${brandName} Admin`}`, 14, footerY);
   doc.text(`Generated: ${formatDateTime(new Date().toISOString())}`, 196, footerY, { align: 'right' });
 
   doc.save(`${po.po_number || 'purchase-order'}-invoice.pdf`);
+}
+
+/**
+ * Normalizes a hex color string (#RGB / #RRGGBB) or CSS color name / rgb() to #RRGGBB, or returns null.
+ */
+export function normalizeHexInput(val) {
+  if (!val) return null;
+  const raw = String(val).trim();
+  if (!raw) return null;
+
+  let hex = raw.startsWith('#') ? raw : (/^[0-9A-Fa-f]{3}$|^[0-9A-Fa-f]{6}$/.test(raw) ? `#${raw}` : raw);
+  if (/^#[0-9A-Fa-f]{3}$/.test(hex)) {
+    return `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`.toUpperCase();
+  }
+  if (/^#[0-9A-Fa-f]{6}$/.test(hex)) {
+    return hex.toUpperCase();
+  }
+
+  if (typeof document !== 'undefined') {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#010203';
+      ctx.fillStyle = raw;
+      const resolved = ctx.fillStyle;
+      if (resolved && /^#[0-9A-Fa-f]{6}$/.test(resolved) && (resolved !== '#010203' || raw.toLowerCase() === '#010203')) {
+        return resolved.toUpperCase();
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns true if a hex color has light luminance (requiring dark foreground text).
+ */
+export function isLightHexColor(hex) {
+  const clean = normalizeHexInput(hex) || '#0F172A';
+  const r = parseInt(clean.slice(1, 3), 16);
+  const g = parseInt(clean.slice(3, 5), 16);
+  const b = parseInt(clean.slice(5, 7), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62;
 }

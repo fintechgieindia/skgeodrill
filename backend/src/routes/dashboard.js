@@ -40,6 +40,7 @@ async function getReorderAlertsData({ locationId, category, vehicleModel, scoped
       p.vehicle_model,
       p.unit,
       p.unit_cost,
+      CASE WHEN s.id IS NOT NULL THEN 1 ELSE 0 END AS has_stock_row,
       COALESCE(s.available_qty, 0) AS available_qty,
       COALESCE(s.in_transit_qty, 0) AS in_transit_qty,
       COALESCE(s.min_stock_level, p.default_min_stock) AS min_stock_level,
@@ -74,6 +75,7 @@ async function getReorderAlertsData({ locationId, category, vehicleModel, scoped
       const isLow = Number(r.available_qty) < Number(r.min_stock_level) || deficit > 0;
       return {
         ...r,
+        has_stock_row: Boolean(r.has_stock_row),
         available_qty: Number(r.available_qty),
         in_transit_qty: Number(r.in_transit_qty),
         min_stock_level: Number(r.min_stock_level),
@@ -83,7 +85,13 @@ async function getReorderAlertsData({ locationId, category, vehicleModel, scoped
         is_low_stock: isLow
       };
     })
-    .filter((r) => r.is_low_stock);
+    .filter((r) => {
+      if (!r.is_low_stock) return false;
+      if (r.location_type === 'india_hub') {
+        return r.has_stock_row || r.pending_demand_qty > 0;
+      }
+      return r.has_stock_row;
+    });
 }
 
 router.get('/overview', authenticate, async (req, res) => {
@@ -169,8 +177,11 @@ router.get('/overview', authenticate, async (req, res) => {
 
     // 4. Active In-Transit Shipments
     const trParams = [];
-    let trWhere = "WHERE t.status IN ('in_transit', 'pending_approval')";
-    if (filterLocId) {
+    let trWhere = "WHERE t.status IN ('in_transit', 'pending_approval', 'approved')";
+    if (scopedLocId) {
+      trWhere += " AND (t.from_location_id = ? OR (t.to_location_id = ? AND t.status NOT IN ('pending_approval', 'approved')))";
+      trParams.push(scopedLocId, scopedLocId);
+    } else if (filterLocId) {
       trWhere += ' AND (t.from_location_id = ? OR t.to_location_id = ?)';
       trParams.push(filterLocId, filterLocId);
     }

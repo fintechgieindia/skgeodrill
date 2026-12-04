@@ -22,6 +22,10 @@ DROP TABLE IF EXISTS product_units;
 DROP TABLE IF EXISTS product_categories;
 DROP TABLE IF EXISTS products;
 DROP TABLE IF EXISTS suppliers;
+DROP TABLE IF EXISTS notification_templates;
+DROP TABLE IF EXISTS theme_presets;
+DROP TABLE IF EXISTS smtp_settings;
+DROP TABLE IF EXISTS company_settings;
 DROP TABLE IF EXISTS system_settings;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS roles;
@@ -88,6 +92,70 @@ CREATE TABLE system_settings (
   setting_key VARCHAR(80) PRIMARY KEY,
   setting_value TEXT NOT NULL,
   description VARCHAR(255) DEFAULT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- 4b. Company Settings (Branding, Logo & Address)
+CREATE TABLE company_settings (
+  id INT PRIMARY KEY DEFAULT 1,
+  company_name VARCHAR(150) NOT NULL DEFAULT 'SK Gro Drill',
+  short_name VARCHAR(10) DEFAULT 'SK',
+  tagline VARCHAR(150) DEFAULT 'Vehicle & Export ERP',
+  logo_data MEDIUMTEXT DEFAULT NULL,
+  email VARCHAR(150) DEFAULT NULL,
+  phone VARCHAR(60) DEFAULT NULL,
+  website VARCHAR(150) DEFAULT NULL,
+  gst_number VARCHAR(60) DEFAULT NULL,
+  address TEXT DEFAULT NULL,
+  city VARCHAR(100) DEFAULT NULL,
+  state VARCHAR(100) DEFAULT NULL,
+  country VARCHAR(100) DEFAULT 'India',
+  postal_code VARCHAR(30) DEFAULT NULL,
+  sidebar_color VARCHAR(20) NOT NULL DEFAULT '#0F172A',
+  sidebar_accent_color VARCHAR(20) NOT NULL DEFAULT '#2563EB',
+  header_color VARCHAR(20) NOT NULL DEFAULT '#FFFFFF',
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- 4d. Dynamic Theme Presets
+CREATE TABLE theme_presets (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL UNIQUE,
+  sidebar_color VARCHAR(20) NOT NULL,
+  sidebar_accent_color VARCHAR(20) NOT NULL,
+  header_color VARCHAR(20) NOT NULL DEFAULT '#FFFFFF',
+  is_system TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 4c. SMTP / Email Settings
+CREATE TABLE smtp_settings (
+  id INT PRIMARY KEY DEFAULT 1,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 0,
+  host VARCHAR(150) DEFAULT NULL,
+  port INT NOT NULL DEFAULT 587,
+  encryption ENUM('none', 'tls', 'ssl') NOT NULL DEFAULT 'tls',
+  username VARCHAR(150) DEFAULT NULL,
+  password VARCHAR(255) DEFAULT NULL,
+  from_name VARCHAR(150) DEFAULT NULL,
+  from_email VARCHAR(150) DEFAULT NULL,
+  reply_to VARCHAR(150) DEFAULT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+-- 4e. Email Notification Templates
+CREATE TABLE notification_templates (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  template_key VARCHAR(80) NOT NULL UNIQUE,
+  name VARCHAR(120) NOT NULL,
+  description VARCHAR(255) DEFAULT NULL,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  is_system TINYINT(1) NOT NULL DEFAULT 0,
+  notify_admin TINYINT(1) NOT NULL DEFAULT 1,
+  recipient_emails TEXT DEFAULT NULL,
+  subject VARCHAR(255) NOT NULL,
+  body TEXT NOT NULL,
+  available_vars VARCHAR(500) DEFAULT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
@@ -261,7 +329,7 @@ CREATE TABLE transfers (
   transfer_type ENUM('india_to_warehouse', 'india_to_mining', 'warehouse_to_warehouse') NOT NULL,
   from_location_id INT NOT NULL,
   to_location_id INT NOT NULL,
-  status ENUM('draft', 'pending_approval', 'in_transit', 'received', 'received_with_discrepancy', 'cancelled') NOT NULL DEFAULT 'in_transit',
+  status ENUM('draft', 'pending_approval', 'approved', 'in_transit', 'received', 'received_with_discrepancy', 'cancelled') NOT NULL DEFAULT 'in_transit',
   dispatch_date DATE NOT NULL,
   expected_arrival_date DATE DEFAULT NULL,
   received_date DATETIME DEFAULT NULL,
@@ -269,6 +337,8 @@ CREATE TABLE transfers (
   tracking_number VARCHAR(100) DEFAULT NULL,
   container_or_awb VARCHAR(100) DEFAULT NULL,
   request_id INT DEFAULT NULL,
+  target_vehicle_unit_id INT DEFAULT NULL,
+  target_vehicle_product_id INT DEFAULT NULL,
   notes TEXT DEFAULT NULL,
   created_by INT DEFAULT NULL,
   received_by INT DEFAULT NULL,
