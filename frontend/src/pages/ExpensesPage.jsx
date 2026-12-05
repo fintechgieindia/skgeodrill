@@ -6,6 +6,7 @@ import Modal from '../components/Modal';
 import { QuickExpenseCategoryModal } from '../components/QuickAddModals';
 import { formatDate } from '../utils/format';
 import { useCustomFields, CustomFieldInputs, formatCustomFieldValue } from '../components/CustomFields';
+import { useBulkSelect, BulkActionBar } from '../components/BulkSelect';
 
 const formatAmount = (amount) => Number(amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
@@ -30,6 +31,7 @@ export default function ExpensesPage({ scope }) {
   const canManageEntries = isOwner || isIndiaManager || hasModule(isPurchase ? 'mod:expenses_purchase' : 'mod:expenses_export');
   const { fields: customFields, tableFields } = useCustomFields('expenses');
   const [expenses, setExpenses] = useState([]);
+  const bulk = useBulkSelect(expenses, { isSelectable: () => canManageEntries });
   const [categories, setCategories] = useState([]);
   const [locations, setLocations] = useState([]);
   const [pos, setPos] = useState([]);
@@ -155,6 +157,25 @@ export default function ExpensesPage({ scope }) {
         </div>
       </div>
 
+      {canManageEntries && (
+        <BulkActionBar
+          selectedCount={bulk.selectedCount}
+          totalSelectable={bulk.selectableIds.length}
+          allSelected={bulk.allSelected}
+          onToggleAll={bulk.toggleAll}
+          onClear={bulk.clearSelection}
+          deleting={bulk.deleting}
+          itemLabel="expense"
+          onDelete={() =>
+            bulk.runBulkDelete({
+              itemLabel: 'expense',
+              deleteOne: (id) => api.delete(`/expenses/${id}`),
+              onAfter: load
+            })
+          }
+        />
+      )}
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         {notice && (
           <div className="px-4 py-2.5 bg-emerald-50 border-b border-emerald-200 text-xs font-semibold text-emerald-700">
@@ -165,6 +186,17 @@ export default function ExpensesPage({ scope }) {
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                {canManageEntries && (
+                  <th className="px-3 py-3 text-center w-10">
+                    <input
+                      type="checkbox"
+                      checked={bulk.allSelected}
+                      onChange={bulk.toggleAll}
+                      aria-label="Select all expenses"
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3">S.No</th>
                 <th className="px-4 py-3">Expense ID</th>
                 <th className="px-4 py-3">Date</th>
@@ -181,7 +213,18 @@ export default function ExpensesPage({ scope }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {expenses.map((ex, idx) => (
-                <tr key={ex.id} className="hover:bg-slate-50">
+                <tr key={ex.id} className={bulk.isSelected(ex.id) ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
+                  {canManageEntries && (
+                    <td className="px-3 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={bulk.isSelected(ex.id)}
+                        onChange={() => bulk.toggleOne(ex.id)}
+                        aria-label={`Select ${ex.expense_number}`}
+                        className="rounded border-slate-300 text-blue-600"
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3 font-medium text-slate-500">{idx + 1}</td>
                   <td className="px-4 py-3 font-mono font-semibold text-blue-700">{ex.expense_number}</td>
                   <td className="px-4 py-3">{formatDate(ex.expense_date)}</td>

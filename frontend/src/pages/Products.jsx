@@ -15,6 +15,7 @@ import {
 } from '../components/QuickAddModals';
 import { formatCurrency, downloadCSV, downloadPDF, parseCSV } from '../utils/format';
 import { useCustomFields, CustomFieldInputs, formatCustomFieldValue, getCustomFieldExportObj } from '../components/CustomFields';
+import { useBulkSelect, BulkActionBar } from '../components/BulkSelect';
 
 const EMPTY = {
   sku: '', name: '', category: 'vehicle', vehicle_model: '', compatible_models: '',
@@ -56,6 +57,7 @@ export default function Products() {
   const { refreshBadges } = useAuth();
   const { fields: customFields, tableFields, exportFields } = useCustomFields('products');
   const [products, setProducts] = useState([]);
+  const bulk = useBulkSelect(products);
   const [allModels, setAllModels] = useState([]);
   const [categories, setCategories] = useState([]);
   const [units, setUnits] = useState([]);
@@ -367,11 +369,37 @@ export default function Products() {
       </div>
 
       {/* Product Table with S.No */}
+      <BulkActionBar
+        selectedCount={bulk.selectedCount}
+        totalSelectable={bulk.selectableIds.length}
+        allSelected={bulk.allSelected}
+        onToggleAll={bulk.toggleAll}
+        onClear={bulk.clearSelection}
+        deleting={bulk.deleting}
+        itemLabel="product"
+        onDelete={() =>
+          bulk.runBulkDelete({
+            itemLabel: 'product',
+            deleteOne: (id) => api.delete(`/products/${id}`),
+            onAfter: loadAll
+          })
+        }
+      />
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                <th className="px-3 py-3 text-center w-10">
+                  <input
+                    type="checkbox"
+                    checked={bulk.allSelected}
+                    onChange={bulk.toggleAll}
+                    aria-label="Select all products"
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                </th>
                 <th className="px-4 py-3 text-center w-14">S.No</th>
                 <th className="px-4 py-3">SKU</th>
                 <th className="px-4 py-3">Product Name</th>
@@ -390,11 +418,20 @@ export default function Products() {
             <tbody className="divide-y divide-slate-100">
               {products.length === 0 ? (
                 <tr>
-                  <td colSpan={10 + tableFields.length} className="px-4 py-8 text-center text-slate-500">No products match the selected filters.</td>
+                  <td colSpan={11 + tableFields.length} className="px-4 py-8 text-center text-slate-500">No products match the selected filters.</td>
                 </tr>
               ) : (
                 products.map((p, idx) => (
-                  <tr key={p.id} className="hover:bg-slate-50">
+                  <tr key={p.id} className={bulk.isSelected(p.id) ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
+                    <td className="px-3 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={bulk.isSelected(p.id)}
+                        onChange={() => bulk.toggleOne(p.id)}
+                        aria-label={`Select ${p.name}`}
+                        className="rounded border-slate-300 text-blue-600"
+                      />
+                    </td>
                     <td className="px-4 py-3 text-center font-semibold text-slate-500">{idx + 1}</td>
                     <td className="px-4 py-3 font-mono font-semibold text-blue-700">{p.sku}</td>
                     <td className="px-4 py-3 font-semibold text-slate-900">{p.name}</td>

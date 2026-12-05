@@ -8,11 +8,17 @@ import Modal from '../components/Modal';
 import { QuickLocationModal, QuickProductModal } from '../components/QuickAddModals';
 import { formatDate } from '../utils/format';
 import { useCustomFields, CustomFieldInputs, CustomFieldBadges } from '../components/CustomFields';
+import { useBulkSelect, BulkActionBar } from '../components/BulkSelect';
 
 export default function StockRequests() {
   const { isWarehouseManager, isOwner, isIndiaManager, user, refreshBadges } = useAuth();
   const { fields: customFields, tableFields } = useCustomFields('stock_requests');
   const [requests, setRequests] = useState([]);
+  const bulk = useBulkSelect(requests, {
+    isSelectable: (req) =>
+      req.status !== 'fulfilled' &&
+      (!isWarehouseManager || Number(req.requesting_location_id) === Number(user?.location_id))
+  });
   const [locations, setLocations] = useState([]);
   const [products, setProducts] = useState([]);
   const [openCreate, setOpenCreate] = useState(false);
@@ -122,12 +128,43 @@ export default function StockRequests() {
         )}
       </div>
 
+      <BulkActionBar
+        selectedCount={bulk.selectedCount}
+        totalSelectable={bulk.selectableIds.length}
+        allSelected={bulk.allSelected}
+        onToggleAll={bulk.toggleAll}
+        onClear={bulk.clearSelection}
+        deleting={bulk.deleting}
+        itemLabel="stock request"
+        showSelectAllBar
+        onDelete={() =>
+          bulk.runBulkDelete({
+            itemLabel: 'stock request',
+            deleteOne: (id) => api.delete(`/stock-requests/${id}`),
+            onAfter: load
+          })
+        }
+      />
+
       <div className="space-y-3">
-        {requests.map((req) => (
-          <div key={req.id} className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
+        {requests.map((req) => {
+          const canDeleteReq =
+            req.status !== 'fulfilled' &&
+            (!isWarehouseManager || Number(req.requesting_location_id) === Number(user?.location_id));
+          return (
+          <div key={req.id} className={`bg-white rounded-xl border p-4 shadow-xs ${bulk.isSelected(req.id) ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200'}`}>
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
               <div>
                 <div className="flex items-center gap-2">
+                  {canDeleteReq && (
+                    <input
+                      type="checkbox"
+                      checked={bulk.isSelected(req.id)}
+                      onChange={() => bulk.toggleOne(req.id)}
+                      aria-label={`Select ${req.request_number}`}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                  )}
                   <span className="text-sm font-bold text-blue-700">{req.request_number}</span>
                   <StatusBadge status={req.status} />
                   <StatusBadge status={req.priority} />
@@ -206,7 +243,8 @@ export default function StockRequests() {
               ))}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <Modal open={openCreate} onClose={() => { setOpenCreate(false); setEditingReq(null); }} title={editingReq ? `Edit Stock Request — ${editingReq.request_number}` : 'Submit Stock Request'}>

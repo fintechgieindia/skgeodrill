@@ -6,11 +6,13 @@ import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
 import { QuickProductModal, QuickLocationModal } from '../components/QuickAddModals';
 import { useCustomFields, CustomFieldInputs, formatCustomFieldValue } from '../components/CustomFields';
+import { useBulkSelect, BulkActionBar } from '../components/BulkSelect';
 
 export default function VehicleTracker() {
   const { isWarehouseManager, isOwner } = useAuth();
   const { fields: customFields, tableFields } = useCustomFields('vehicle_units');
   const [vehicles, setVehicles] = useState([]);
+  const bulk = useBulkSelect(vehicles, { isSelectable: () => !isWarehouseManager });
   const [products, setProducts] = useState([]);
   const [locations, setLocations] = useState([]);
   const [filters, setFilters] = useState({ location_id: '', status: '', search: '' });
@@ -137,11 +139,41 @@ export default function VehicleTracker() {
         </select>
       </div>
 
+      {!isWarehouseManager && (
+        <BulkActionBar
+          selectedCount={bulk.selectedCount}
+          totalSelectable={bulk.selectableIds.length}
+          allSelected={bulk.allSelected}
+          onToggleAll={bulk.toggleAll}
+          onClear={bulk.clearSelection}
+          deleting={bulk.deleting}
+          itemLabel="vehicle"
+          onDelete={() =>
+            bulk.runBulkDelete({
+              itemLabel: 'vehicle',
+              deleteOne: (id) => api.delete(`/inventory/vehicles/${id}`),
+              onAfter: load
+            })
+          }
+        />
+      )}
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                {!isWarehouseManager && (
+                  <th className="px-3 py-3 text-center w-10">
+                    <input
+                      type="checkbox"
+                      checked={bulk.allSelected}
+                      onChange={bulk.toggleAll}
+                      aria-label="Select all vehicles"
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                  </th>
+                )}
                 <th className="px-4 py-3 text-center w-14">S.No</th>
                 <th className="px-4 py-3">Chassis / Rig No</th>
                 <th className="px-4 py-3">Vehicle Model</th>
@@ -157,10 +189,21 @@ export default function VehicleTracker() {
             <tbody className="divide-y divide-slate-100">
               {vehicles.length === 0 ? (
                 <tr>
-                  <td colSpan={7 + tableFields.length} className="p-8 text-center text-slate-500">No vehicle units found.</td>
+                  <td colSpan={(isWarehouseManager ? 7 : 8) + tableFields.length} className="p-8 text-center text-slate-500">No vehicle units found.</td>
                 </tr>
               ) : vehicles.map((v, idx) => (
-                <tr key={v.id} className="hover:bg-slate-50">
+                <tr key={v.id} className={bulk.isSelected(v.id) ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
+                  {!isWarehouseManager && (
+                    <td className="px-3 py-3 text-center">
+                      <input
+                        type="checkbox"
+                        checked={bulk.isSelected(v.id)}
+                        onChange={() => bulk.toggleOne(v.id)}
+                        aria-label={`Select ${v.chassis_no}`}
+                        className="rounded border-slate-300 text-blue-600"
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-center font-semibold text-slate-500">{idx + 1}</td>
                   <td className="px-4 py-3 font-mono font-bold text-blue-700">{v.chassis_no}</td>
                   <td className="px-4 py-3">

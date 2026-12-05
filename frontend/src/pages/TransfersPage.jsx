@@ -8,6 +8,7 @@ import Modal from '../components/Modal';
 import { QuickLocationModal, QuickProductModal, TransportModeSelect } from '../components/QuickAddModals';
 import { formatDate, formatDateTime, formatINR } from '../utils/format';
 import { useCustomFields, CustomFieldInputs, CustomFieldBadges } from '../components/CustomFields';
+import { useBulkSelect, BulkActionBar } from '../components/BulkSelect';
 
 const VIEW_META = {
   india_to_warehouse: {
@@ -44,6 +45,11 @@ export default function TransfersPage({ mode }) {
   const routeState = useLocation().state;
 
   const [transfers, setTransfers] = useState([]);
+  const bulk = useBulkSelect(transfers, {
+    isSelectable: (tr) =>
+      ['draft', 'cancelled', 'pending_approval', 'approved'].includes(tr.status) &&
+      (isOwner || isIndiaManager)
+  });
   const [locations, setLocations] = useState([]);
   const [products, setProducts] = useState([]);
   const [stockRows, setStockRows] = useState([]);
@@ -349,17 +355,48 @@ export default function TransfersPage({ mode }) {
         )}
       </div>
 
+      <BulkActionBar
+        selectedCount={bulk.selectedCount}
+        totalSelectable={bulk.selectableIds.length}
+        allSelected={bulk.allSelected}
+        onToggleAll={bulk.toggleAll}
+        onClear={bulk.clearSelection}
+        deleting={bulk.deleting}
+        itemLabel="shipment"
+        showSelectAllBar
+        onDelete={() =>
+          bulk.runBulkDelete({
+            itemLabel: 'shipment',
+            deleteOne: (id) => api.delete(`/transfers/${id}`),
+            onAfter: load
+          })
+        }
+      />
+
       <div className="space-y-4">
         {transfers.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-xs text-slate-500">
             No shipments found in this view.
           </div>
         ) : (
-          transfers.map((tr) => (
-            <div key={tr.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+          transfers.map((tr) => {
+            const canDeleteTr =
+              ['draft', 'cancelled', 'pending_approval', 'approved'].includes(tr.status) &&
+              (isOwner || isIndiaManager);
+            return (
+            <div key={tr.id} className={`bg-white rounded-xl border p-5 shadow-xs ${bulk.isSelected(tr.id) ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200'}`}>
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {canDeleteTr && (
+                      <input
+                        type="checkbox"
+                        checked={bulk.isSelected(tr.id)}
+                        onChange={() => bulk.toggleOne(tr.id)}
+                        aria-label={`Select ${tr.transfer_number}`}
+                        className="rounded border-slate-300 text-blue-600"
+                      />
+                    )}
                     <span className="text-sm font-bold text-blue-700">{tr.transfer_number}</span>
                     <StatusBadge status={tr.status} />
                     <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[11px] uppercase font-medium">
@@ -507,7 +544,8 @@ export default function TransfersPage({ mode }) {
                 </table>
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 

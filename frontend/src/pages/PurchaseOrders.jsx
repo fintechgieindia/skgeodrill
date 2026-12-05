@@ -7,6 +7,7 @@ import Modal from '../components/Modal';
 import { QuickSupplierModal, QuickProductModal, GstRateSelect } from '../components/QuickAddModals';
 import { formatCurrency, formatDate, formatDateTime, downloadCSV, downloadPDF, downloadPOInvoicePDF } from '../utils/format';
 import { useCustomFields, CustomFieldInputs, CustomFieldBadges, formatCustomFieldValue, getCustomFieldExportObj } from '../components/CustomFields';
+import { useBulkSelect, BulkActionBar } from '../components/BulkSelect';
 
 const createEmptyForm = () => ({
   supplier_id: '',
@@ -254,6 +255,10 @@ export default function PurchaseOrders() {
     });
   }, [orders, searchQuery, supplierFilter, dateFrom, dateTo]);
 
+  const bulk = useBulkSelect(filteredOrders, {
+    isSelectable: (po) => ['draft', 'ordered', 'cancelled'].includes(po.status)
+  });
+
   const buildExportRows = () => filteredOrders.map((po, idx) => {
     const summary = getPoSummary(po);
     const orderedQty = (po.items || []).reduce((s, it) => s + Number(it.ordered_qty || 0), 0);
@@ -441,6 +446,24 @@ export default function PurchaseOrders() {
         </div>
       </div>
 
+      <BulkActionBar
+        selectedCount={bulk.selectedCount}
+        totalSelectable={bulk.selectableIds.length}
+        allSelected={bulk.allSelected}
+        onToggleAll={bulk.toggleAll}
+        onClear={bulk.clearSelection}
+        deleting={bulk.deleting}
+        itemLabel="purchase order"
+        showSelectAllBar
+        onDelete={() =>
+          bulk.runBulkDelete({
+            itemLabel: 'purchase order',
+            deleteOne: (id) => api.delete(`/purchase-orders/${id}`),
+            onAfter: load
+          })
+        }
+      />
+
       <div className="space-y-4">
         {filteredOrders.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-xs text-slate-500">
@@ -448,11 +471,21 @@ export default function PurchaseOrders() {
           </div>
         ) : filteredOrders.map((po) => {
           const summary = getPoSummary(po);
+          const canDeletePo = ['draft', 'ordered', 'cancelled'].includes(po.status);
           return (
-          <div key={po.id} className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+          <div key={po.id} className={`bg-white rounded-xl border p-5 shadow-xs ${bulk.isSelected(po.id) ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200'}`}>
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
               <div>
                 <div className="flex items-center gap-2.5">
+                  {canDeletePo && (
+                    <input
+                      type="checkbox"
+                      checked={bulk.isSelected(po.id)}
+                      onChange={() => bulk.toggleOne(po.id)}
+                      aria-label={`Select ${po.po_number}`}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                  )}
                   <span className="text-sm font-bold text-blue-700">{po.po_number}</span>
                   <StatusBadge status={po.status} />
                 </div>

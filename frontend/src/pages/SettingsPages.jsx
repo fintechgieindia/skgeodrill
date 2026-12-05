@@ -12,6 +12,7 @@ import {
   formatCustomFieldValue
 } from '../components/CustomFields';
 import { QuickLocationModal, LocationTypeSelect, ManageLocationTypesModal, ExpenseScopeSelect, ManageExpenseScopesModal, CountrySelect, applyCountryPhoneCode, normalizeOptionalPhone } from '../components/QuickAddModals';
+import { useBulkSelect, BulkActionBar } from '../components/BulkSelect';
 import {
   MODULE_GROUPS,
   ALL_MODULE_KEYS,
@@ -26,6 +27,7 @@ const EMPTY_LOCATION = { code: '', name: '', type: 'warehouse', country: '', cit
 export function LocationsSettings() {
   const { fields: locCustomFields, tableFields: locTableCustomFields } = useCustomFields('locations');
   const [locations, setLocations] = useState([]);
+  const locBulk = useBulkSelect(locations);
   const [open, setOpen] = useState(false);
   const [typesModalOpen, setTypesModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -116,11 +118,37 @@ export function LocationsSettings() {
         </div>
       </div>
 
+      <BulkActionBar
+        selectedCount={locBulk.selectedCount}
+        totalSelectable={locBulk.selectableIds.length}
+        allSelected={locBulk.allSelected}
+        onToggleAll={locBulk.toggleAll}
+        onClear={locBulk.clearSelection}
+        deleting={locBulk.deleting}
+        itemLabel="location"
+        onDelete={() =>
+          locBulk.runBulkDelete({
+            itemLabel: 'location',
+            deleteOne: (id) => api.delete(`/settings/locations/${id}`),
+            onAfter: load
+          })
+        }
+      />
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                <th className="px-3 py-3 text-center w-10">
+                  <input
+                    type="checkbox"
+                    checked={locBulk.allSelected}
+                    onChange={locBulk.toggleAll}
+                    aria-label="Select all locations"
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                </th>
                 <th className="px-4 py-3">Code</th>
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Type</th>
@@ -137,7 +165,16 @@ export function LocationsSettings() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {locations.map((l) => (
-                <tr key={l.id} className="hover:bg-slate-50">
+                <tr key={l.id} className={locBulk.isSelected(l.id) ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
+                  <td className="px-3 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={locBulk.isSelected(l.id)}
+                      onChange={() => locBulk.toggleOne(l.id)}
+                      aria-label={`Select ${l.name}`}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                  </td>
                   <td className="px-4 py-3 font-mono font-bold text-blue-700">{l.code}</td>
                   <td className="px-4 py-3 font-semibold text-slate-900">{l.name}</td>
                   <td className="px-4 py-3 capitalize">{l.type.replace('_', ' ')}</td>
@@ -342,6 +379,9 @@ export function UsersRolesSettings() {
 
   const selectedRole = roles.find((r) => r.id === selectedRoleId) || roles[0] || null;
   const filteredUsers = roleFilter ? users.filter((u) => String(u.role_id) === String(roleFilter)) : users;
+  const usersBulk = useBulkSelect(filteredUsers, {
+    isSelectable: (u) => u.role_code !== 'owner'
+  });
 
   return (
     <div className="space-y-6">
@@ -563,10 +603,37 @@ export function UsersRolesSettings() {
           )}
         </div>
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <div className="space-y-3">
+          <BulkActionBar
+            selectedCount={usersBulk.selectedCount}
+            totalSelectable={usersBulk.selectableIds.length}
+            allSelected={usersBulk.allSelected}
+            onToggleAll={usersBulk.toggleAll}
+            onClear={usersBulk.clearSelection}
+            deleting={usersBulk.deleting}
+            itemLabel="user"
+            onDelete={() =>
+              usersBulk.runBulkDelete({
+                itemLabel: 'user',
+                deleteOne: (id) => api.delete(`/settings/users/${id}`),
+                onAfter: load
+              })
+            }
+          />
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                <th className="px-3 py-3 text-center w-10">
+                  <input
+                    type="checkbox"
+                    checked={usersBulk.allSelected}
+                    onChange={usersBulk.toggleAll}
+                    disabled={usersBulk.selectableIds.length === 0}
+                    aria-label="Select all users"
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                </th>
                 <th className="px-4 py-3 w-12 text-center">S.No</th>
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Email</th>
@@ -581,7 +648,18 @@ export function UsersRolesSettings() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredUsers.map((u, idx) => (
-                <tr key={u.id} className="hover:bg-slate-50">
+                <tr key={u.id} className={usersBulk.isSelected(u.id) ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
+                  <td className="px-3 py-3 text-center">
+                    {u.role_code !== 'owner' ? (
+                      <input
+                        type="checkbox"
+                        checked={usersBulk.isSelected(u.id)}
+                        onChange={() => usersBulk.toggleOne(u.id)}
+                        aria-label={`Select ${u.email}`}
+                        className="rounded border-slate-300 text-blue-600"
+                      />
+                    ) : null}
+                  </td>
                   <td className="px-4 py-3 text-center text-slate-500 font-medium">{idx + 1}</td>
                   <td className="px-4 py-3 font-semibold text-slate-900">{u.name}</td>
                   <td className="px-4 py-3">{u.email}</td>
@@ -627,6 +705,7 @@ export function UsersRolesSettings() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -910,6 +989,7 @@ export function RulesSettings() {
 export function ExpenseCategoriesSettings() {
   const { fields: catCustomFields, tableFields: catTableFields } = useCustomFields('expense_categories');
   const [cats, setCats] = useState([]);
+  const catBulk = useBulkSelect(cats);
   const [scopesOpen, setScopesOpen] = useState(false);
   const [editingCat, setEditingCat] = useState(null);
   const [editForm, setEditForm] = useState({ name: '', expense_scope: 'export', custom_fields: {} });
@@ -981,11 +1061,37 @@ export function ExpenseCategoriesSettings() {
         />
       </form>
 
+      <BulkActionBar
+        selectedCount={catBulk.selectedCount}
+        totalSelectable={catBulk.selectableIds.length}
+        allSelected={catBulk.allSelected}
+        onToggleAll={catBulk.toggleAll}
+        onClear={catBulk.clearSelection}
+        deleting={catBulk.deleting}
+        itemLabel="category"
+        onDelete={() =>
+          catBulk.runBulkDelete({
+            itemLabel: 'category',
+            deleteOne: (id) => api.delete(`/expenses/categories/${id}`),
+            onAfter: load
+          })
+        }
+      />
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                <th className="px-3 py-3 text-center w-10">
+                  <input
+                    type="checkbox"
+                    checked={catBulk.allSelected}
+                    onChange={catBulk.toggleAll}
+                    aria-label="Select all categories"
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                </th>
                 <th className="px-4 py-3">Code</th>
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Scope</th>
@@ -997,7 +1103,16 @@ export function ExpenseCategoriesSettings() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {cats.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} className={catBulk.isSelected(c.id) ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
+                  <td className="px-3 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={catBulk.isSelected(c.id)}
+                      onChange={() => catBulk.toggleOne(c.id)}
+                      aria-label={`Select ${c.name}`}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                  </td>
                   <td className="px-4 py-3 font-mono font-bold text-blue-700">{c.code}</td>
                   <td className="px-4 py-3 font-semibold">{c.name}</td>
                   <td className="px-4 py-3 capitalize">{c.expense_scope}</td>
@@ -2930,6 +3045,7 @@ export function CustomFieldsSettings() {
 
   const currentModInfo = CUSTOM_FIELD_MODULE_OPTIONS.find((m) => m.key === selectedModule) || CUSTOM_FIELD_MODULE_OPTIONS[0];
   const moduleFields = allFields.filter((f) => f.module_key === selectedModule);
+  const cfBulk = useBulkSelect(moduleFields);
 
   const openNewModal = () => {
     setEditing(null);
@@ -3089,6 +3205,27 @@ export function CustomFieldsSettings() {
               </button>
             </div>
 
+          {cfBulk.selectedCount > 0 && (
+            <div className="p-3 bg-white border-b border-slate-100">
+              <BulkActionBar
+                selectedCount={cfBulk.selectedCount}
+                totalSelectable={cfBulk.selectableIds.length}
+                allSelected={cfBulk.allSelected}
+                onToggleAll={cfBulk.toggleAll}
+                onClear={cfBulk.clearSelection}
+                deleting={cfBulk.deleting}
+                itemLabel="custom field"
+                onDelete={() =>
+                  cfBulk.runBulkDelete({
+                    itemLabel: 'custom field',
+                    deleteOne: (id) => api.delete(`/settings/custom-fields/${id}`),
+                    onAfter: load
+                  })
+                }
+              />
+            </div>
+          )}
+
           {loading ? (
             <div className="p-8 text-center text-xs text-slate-500">Loading custom fields...</div>
           ) : moduleFields.length === 0 ? (
@@ -3101,6 +3238,15 @@ export function CustomFieldsSettings() {
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
                   <tr>
+                    <th className="px-3 py-3 text-center w-10">
+                      <input
+                        type="checkbox"
+                        checked={cfBulk.allSelected}
+                        onChange={cfBulk.toggleAll}
+                        aria-label="Select all custom fields"
+                        className="rounded border-slate-300 text-blue-600"
+                      />
+                    </th>
                     <th className="px-4 py-3 text-center">Order</th>
                     <th className="px-4 py-3">Field Label</th>
                     <th className="px-4 py-3">Key</th>
@@ -3112,7 +3258,16 @@ export function CustomFieldsSettings() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {moduleFields.map((fld) => (
-                    <tr key={fld.id} className="hover:bg-slate-50">
+                    <tr key={fld.id} className={cfBulk.isSelected(fld.id) ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
+                      <td className="px-3 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={cfBulk.isSelected(fld.id)}
+                          onChange={() => cfBulk.toggleOne(fld.id)}
+                          aria-label={`Select ${fld.label}`}
+                          className="rounded border-slate-300 text-blue-600"
+                        />
+                      </td>
                       <td className="px-4 py-3 text-center text-slate-500 font-semibold">{fld.sort_order}</td>
                       <td className="px-4 py-3 font-semibold text-slate-900">
                         {fld.label}

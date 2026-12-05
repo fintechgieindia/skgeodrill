@@ -4,6 +4,7 @@ import api from '../api/client';
 import Modal from '../components/Modal';
 import { CountrySelect, applyCountryPhoneCode, normalizeOptionalPhone } from '../components/QuickAddModals';
 import { useCustomFields, CustomFieldInputs, formatCustomFieldValue } from '../components/CustomFields';
+import { useBulkSelect, BulkActionBar } from '../components/BulkSelect';
 
 const EMPTY = { code: '', name: '', contact_person: '', email: '', phone: '+91 ', country: 'India', city: '', currency: 'INR', lead_time_days: 14, custom_fields: {} };
 
@@ -45,6 +46,8 @@ export default function Suppliers() {
         .some((val) => String(val).toLowerCase().includes(q));
     });
   }, [suppliers, search, countryFilter, currencyFilter]);
+
+  const bulk = useBulkSelect(filteredSuppliers);
 
   const openNew = () => {
     setEditing(null);
@@ -151,11 +154,37 @@ export default function Suppliers() {
         </div>
       </div>
 
+      <BulkActionBar
+        selectedCount={bulk.selectedCount}
+        totalSelectable={bulk.selectableIds.length}
+        allSelected={bulk.allSelected}
+        onToggleAll={bulk.toggleAll}
+        onClear={bulk.clearSelection}
+        deleting={bulk.deleting}
+        itemLabel="supplier"
+        onDelete={() =>
+          bulk.runBulkDelete({
+            itemLabel: 'supplier',
+            deleteOne: (id) => api.delete(`/suppliers/${id}`),
+            onAfter: load
+          })
+        }
+      />
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
               <tr>
+                <th className="px-3 py-3 text-center w-10">
+                  <input
+                    type="checkbox"
+                    checked={bulk.allSelected}
+                    onChange={bulk.toggleAll}
+                    aria-label="Select all suppliers"
+                    className="rounded border-slate-300 text-blue-600"
+                  />
+                </th>
                 <th className="px-4 py-3 text-center w-14">S.No</th>
                 <th className="px-4 py-3">Code</th>
                 <th className="px-4 py-3">Supplier Name</th>
@@ -175,12 +204,21 @@ export default function Suppliers() {
             <tbody className="divide-y divide-slate-100">
               {filteredSuppliers.length === 0 ? (
                 <tr>
-                  <td colSpan={11 + tableFields.length} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={12 + tableFields.length} className="px-4 py-8 text-center text-slate-500">
                     No suppliers match the selected filters.
                   </td>
                 </tr>
               ) : filteredSuppliers.map((s, idx) => (
-                <tr key={s.id} className="hover:bg-slate-50">
+                <tr key={s.id} className={bulk.isSelected(s.id) ? 'bg-rose-50/50' : 'hover:bg-slate-50'}>
+                  <td className="px-3 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={bulk.isSelected(s.id)}
+                      onChange={() => bulk.toggleOne(s.id)}
+                      aria-label={`Select ${s.name}`}
+                      className="rounded border-slate-300 text-blue-600"
+                    />
+                  </td>
                   <td className="px-4 py-3 text-center font-semibold text-slate-500">{idx + 1}</td>
                   <td className="px-4 py-3 font-mono font-semibold text-blue-700">{s.code}</td>
                   <td className="px-4 py-3 font-semibold text-slate-900">{s.name}</td>
