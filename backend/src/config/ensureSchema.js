@@ -151,6 +151,7 @@ async function ensureSchema() {
       short_name VARCHAR(10) DEFAULT 'SK',
       tagline VARCHAR(150) DEFAULT 'Vehicle & Export ERP',
       logo_data MEDIUMTEXT DEFAULT NULL,
+      favicon_data MEDIUMTEXT DEFAULT NULL,
       email VARCHAR(150) DEFAULT NULL,
       phone VARCHAR(60) DEFAULT NULL,
       website VARCHAR(150) DEFAULT NULL,
@@ -166,6 +167,7 @@ async function ensureSchema() {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
   `);
+  await safeAddColumn('company_settings', 'favicon_data', 'MEDIUMTEXT DEFAULT NULL AFTER logo_data');
   await safeAddColumn('company_settings', 'sidebar_color', "VARCHAR(20) NOT NULL DEFAULT '#0F172A' AFTER postal_code");
   await safeAddColumn('company_settings', 'sidebar_accent_color', "VARCHAR(20) NOT NULL DEFAULT '#2563EB' AFTER sidebar_color");
   await safeAddColumn('company_settings', 'header_color', "VARCHAR(20) NOT NULL DEFAULT '#FFFFFF' AFTER sidebar_accent_color");

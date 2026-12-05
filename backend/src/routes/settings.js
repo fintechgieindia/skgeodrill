@@ -487,6 +487,7 @@ const DEFAULT_COMPANY = {
   short_name: 'SK',
   tagline: 'Vehicle & Export ERP',
   logo_data: null,
+  favicon_data: null,
   email: '',
   phone: '',
   website: '',
@@ -529,6 +530,7 @@ router.put('/company', authenticate, requirePermission('mod:settings_company', '
       short_name,
       tagline,
       logo_data,
+      favicon_data,
       email,
       phone,
       website,
@@ -554,13 +556,14 @@ router.put('/company', authenticate, requirePermission('mod:settings_company', '
     const cleanShort = (short_name ? String(short_name).trim() : autoShort || 'CO').slice(0, 10).toUpperCase();
 
     await pool.query(
-      `INSERT INTO company_settings (id, company_name, short_name, tagline, logo_data, email, phone, website, gst_number, address, city, state, country, postal_code)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO company_settings (id, company_name, short_name, tagline, logo_data, favicon_data, email, phone, website, gst_number, address, city, state, country, postal_code)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          company_name = VALUES(company_name),
          short_name = VALUES(short_name),
          tagline = VALUES(tagline),
          logo_data = VALUES(logo_data),
+         favicon_data = VALUES(favicon_data),
          email = VALUES(email),
          phone = VALUES(phone),
          website = VALUES(website),
@@ -575,6 +578,7 @@ router.put('/company', authenticate, requirePermission('mod:settings_company', '
         cleanShort,
         tagline ? String(tagline).trim() : null,
         logo_data || null,
+        favicon_data || null,
         email ? String(email).trim() : null,
         phone ? String(phone).trim() : null,
         website ? String(website).trim() : null,

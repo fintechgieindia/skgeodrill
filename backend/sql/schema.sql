@@ -103,6 +103,7 @@ CREATE TABLE company_settings (
   short_name VARCHAR(10) DEFAULT 'SK',
   tagline VARCHAR(150) DEFAULT 'Vehicle & Export ERP',
   logo_data MEDIUMTEXT DEFAULT NULL,
+  favicon_data MEDIUMTEXT DEFAULT NULL,
   email VARCHAR(150) DEFAULT NULL,
   phone VARCHAR(60) DEFAULT NULL,
   website VARCHAR(150) DEFAULT NULL,

@@ -1194,6 +1194,7 @@ const EMPTY_COMPANY_FORM = {
   short_name: 'SK',
   tagline: 'Vehicle & Export ERP',
   logo_data: '',
+  favicon_data: '',
   email: '',
   phone: '',
   website: '',
@@ -1205,20 +1206,19 @@ const EMPTY_COMPANY_FORM = {
   postal_code: ''
 };
 
-function resizeLogoFile(file) {
+function resizeLogoFile(file, maxDim = 360) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read image file'));
     reader.onload = () => {
       const result = String(reader.result || '');
-      if (file.type === 'image/svg+xml' || file.size <= 120 * 1024) {
+      if (file.type === 'image/svg+xml' || file.type === 'image/x-icon' || file.type === 'image/vnd.microsoft.icon' || file.size <= 120 * 1024) {
         resolve(result);
         return;
       }
       const img = new Image();
       img.onerror = () => resolve(result);
       img.onload = () => {
-        const maxDim = 360;
         const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
@@ -1254,6 +1254,7 @@ export function CompanySettings() {
             short_name: c.short_name || 'SK',
             tagline: c.tagline || '',
             logo_data: c.logo_data || '',
+            favicon_data: c.favicon_data || '',
             email: c.email || '',
             phone: c.phone || '',
             website: c.website || '',
@@ -1270,24 +1271,24 @@ export function CompanySettings() {
       .finally(() => setLoading(false));
   }, []);
 
-  const handleLogoChange = async (e) => {
+  const handleBrandImageChange = (fieldKey, maxDim, label) => async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setError('Please select a valid image file (PNG, JPG, WebP, or SVG).');
+      setError(`Please select a valid image file for ${label} (PNG, JPG, WebP, SVG, or ICO).`);
       return;
     }
     if (file.size > 3 * 1024 * 1024) {
-      setError('Logo image must be smaller than 3 MB.');
+      setError(`${label} image must be smaller than 3 MB.`);
       return;
     }
     setError('');
     try {
-      const dataUrl = await resizeLogoFile(file);
-      setForm((f) => ({ ...f, logo_data: dataUrl }));
+      const dataUrl = await resizeLogoFile(file, maxDim);
+      setForm((f) => ({ ...f, [fieldKey]: dataUrl }));
     } catch (err) {
-      setError(err.message || 'Could not process logo image');
+      setError(err.message || `Could not process ${label.toLowerCase()} image`);
     }
   };
 
@@ -1354,7 +1355,7 @@ export function CompanySettings() {
                 <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   {form.logo_data ? 'Change Logo' : 'Upload Logo'}
-                  <input type="file" accept="image/*" onChange={handleLogoChange} className="hidden" />
+                  <input type="file" accept="image/*" onChange={handleBrandImageChange('logo_data', 360, 'Logo')} className="hidden" />
                 </label>
                 {form.logo_data && (
                   <button
@@ -1392,6 +1393,67 @@ export function CompanySettings() {
                 </div>
                 <div className="text-[11px] text-slate-400 truncate">
                   {form.tagline || 'Vehicle & Export ERP'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Separate Browser Tab Favicon Upload & Preview */}
+          <div className="md:col-span-2 pt-5 border-t border-slate-100 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+            <div className="space-y-3">
+              <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Browser Tab Favicon (Separate Icon)</div>
+              <div className="flex items-center gap-4">
+                {(form.favicon_data || form.logo_data) ? (
+                  <img
+                    src={form.favicon_data || form.logo_data}
+                    alt="Favicon Preview"
+                    className="w-12 h-12 rounded-lg object-contain bg-white border border-slate-200 p-1 shadow-xs"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center font-bold text-slate-600 text-xs">
+                    {form.short_name || 'SK'}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-300 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {form.favicon_data ? 'Change Favicon' : 'Upload Favicon'}
+                    <input type="file" accept="image/*,.ico" onChange={handleBrandImageChange('favicon_data', 128, 'Favicon')} className="hidden" />
+                  </label>
+                  {form.favicon_data && (
+                    <button
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, favicon_data: '' }))}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100"
+                    >
+                      <X className="w-3.5 h-3.5" /> Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Shown in Chrome/Edge browser tab next to page title (recommended 64x64 or 128x128 PNG, SVG, or ICO). If left empty, uses Company Logo automatically.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-800 uppercase tracking-wider">Browser Tab Preview</div>
+              <div className="rounded-t-xl bg-slate-200 px-3 pt-2 max-w-xs border border-slate-300">
+                <div className="bg-white rounded-t-lg px-3 py-2 flex items-center gap-2 border border-b-0 border-slate-300 shadow-xs">
+                  {(form.favicon_data || form.logo_data) ? (
+                    <img
+                      src={form.favicon_data || form.logo_data}
+                      alt="Tab Icon"
+                      className="w-4 h-4 object-contain shrink-0"
+                    />
+                  ) : (
+                    <span className="w-4 h-4 rounded bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center shrink-0">
+                      {(form.short_name || 'SK').slice(0, 2)}
+                    </span>
+                  )}
+                  <span className="text-xs font-medium text-slate-700 truncate">
+                    {form.company_name || 'SK Geo Drill'}
+                  </span>
                 </div>
               </div>
             </div>

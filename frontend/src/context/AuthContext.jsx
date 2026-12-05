@@ -12,6 +12,7 @@ const DEFAULT_COMPANY = {
   short_name: 'SK',
   tagline: 'Vehicle & Export ERP',
   logo_data: null,
+  favicon_data: null,
   email: '',
   phone: '',
   website: '',
@@ -91,6 +92,21 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const applyFavicon = (iconHref) => {
+    let link = document.getElementById('app-favicon') || document.querySelector('link[rel*="icon"]');
+    if (!iconHref) {
+      if (link) link.removeAttribute('href');
+      return;
+    }
+    if (!link) {
+      link = document.createElement('link');
+      link.id = 'app-favicon';
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = iconHref;
+  };
+
   const applyCompany = (nextCompany) => {
     const merged = { ...DEFAULT_COMPANY, ...(nextCompany || {}) };
     setCompany(merged);
@@ -102,6 +118,7 @@ export function AuthProvider({ children }) {
     const brandName = merged.company_name || 'SK Geo Drill';
     const sub = merged.tagline || 'Global Vehicle & Parts Export Management';
     document.title = `${brandName} — ${sub}`;
+    applyFavicon(merged.favicon_data || merged.logo_data || '');
     return merged;
   };
 
@@ -118,6 +135,7 @@ export function AuthProvider({ children }) {
   };
 
   useEffect(() => {
+    applyFavicon(company?.favicon_data || company?.logo_data || '');
     refreshUser();
     refreshCompany();
   }, []);
