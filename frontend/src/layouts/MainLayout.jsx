@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, AlertTriangle, Package, Boxes, ClipboardList,
   ShoppingCart, Building2, Ship, Pickaxe, ArrowLeftRight, Clock,
-  Receipt, DollarSign, TrendingUp, BarChart3, MapPin,
+  Receipt, IndianRupee, TrendingUp, BarChart3, MapPin,
   Users, Sliders, Tag, History, LogOut, Menu, X, ChevronDown, ChevronRight, ShieldCheck, Truck,
   UserCircle2, Eye, EyeOff, KeyRound, Check, Mail, Palette, BellRing, ListPlus
 } from 'lucide-react';
@@ -56,14 +56,14 @@ export default function MainLayout() {
       label: 'Dashboard',
       items: [
         { modKey: 'mod:dashboard', to: '/', label: isWarehouseManager ? 'My Warehouse Dashboard' : 'Overview', icon: LayoutDashboard, exact: true },
-        { modKey: 'mod:reorder_alerts', to: '/reorder-alerts', label: 'What to Buy (Alerts)', icon: AlertTriangle, badge: badges.lowStock, badgeColor: 'bg-rose-500' }
+        { modKey: 'mod:reorder_alerts', to: '/reorder-alerts', label: 'Low Stock', icon: AlertTriangle, badge: badges.lowStock, badgeColor: 'bg-rose-500' }
       ]
     },
     {
       key: 'inventory',
       label: 'Inventory & Products',
       items: [
-        { modKey: 'mod:inventory', to: '/inventory', label: isWarehouseManager ? 'My Warehouse Stock' : 'Live Stock (All Sites)', icon: Boxes },
+        { modKey: 'mod:inventory', to: '/inventory', label: isWarehouseManager ? 'My Warehouse Stock' : 'Live Stock', icon: Boxes },
         { modKey: 'mod:inventory', to: '/inventory/vehicles', label: 'Vehicle Tracker (Chassis)', icon: Truck },
         { modKey: 'mod:products', to: '/products', label: 'Product Catalog', icon: Package },
         { modKey: 'mod:stock_ledger', to: '/inventory/ledger', label: 'Stock Movement Ledger', icon: History }
@@ -81,7 +81,7 @@ export default function MainLayout() {
       key: 'transfers',
       label: 'Exports & Transfers',
       items: [
-        { modKey: 'mod:stock_requests', to: '/stock-requests', label: 'Stock Requests (Indents)', icon: ClipboardList, badge: badges.pendingRequests, badgeColor: 'bg-amber-500' },
+        { modKey: 'mod:stock_requests', to: '/stock-requests', label: 'Stock Requests', icon: ClipboardList, badge: badges.pendingRequests, badgeColor: 'bg-amber-500' },
         { modKey: 'mod:transfers_exports', to: '/transfers/exports', label: 'India → Warehouse Exports', icon: Ship },
         { modKey: 'mod:transfers_mining', to: '/transfers/mining', label: 'India → Mining Areas', icon: Pickaxe },
         { modKey: 'mod:transfers_wh', to: '/transfers/inter-warehouse', label: 'Warehouse ↔ Warehouse', icon: ArrowLeftRight },
@@ -93,7 +93,7 @@ export default function MainLayout() {
       label: 'Expenses & Costing',
       items: [
         { modKey: 'mod:expenses_purchase', to: '/expenses/purchase', label: 'Purchase Expenses', icon: Receipt },
-        { modKey: 'mod:expenses_export', to: '/expenses/export', label: isWarehouseManager ? 'My Warehouse Expenses' : 'Export & Transfer Expenses', icon: DollarSign },
+        { modKey: 'mod:expenses_export', to: '/expenses/export', label: isWarehouseManager ? 'My Warehouse Expenses' : 'Export & Transfer Expenses', icon: IndianRupee },
         { modKey: 'mod:landed_cost', to: '/expenses/landed-cost', label: 'Landed Cost Summary', icon: TrendingUp }
       ]
     },
@@ -109,15 +109,15 @@ export default function MainLayout() {
     },
     {
       key: 'settings',
-      label: 'Settings & Admin',
+      label: 'Settings',
       items: [
         { modKey: 'mod:settings_company', to: '/settings/company', label: 'Company Settings', icon: Building2 },
         { modKey: 'mod:settings_theme', to: '/settings/theme', label: 'Theme Settings', icon: Palette },
         { modKey: 'mod:settings_locations', to: '/settings/locations', label: 'Warehouses & Mining Areas', icon: MapPin },
-        { modKey: 'mod:settings_users', to: '/settings/users', label: 'Users, Roles & Permissions', icon: Users },
+        { modKey: 'mod:settings_users', to: '/settings/users', label: 'Roles & Permissions', icon: Users },
         { modKey: 'mod:settings_rules', to: '/settings/rules', label: 'Product & Transfer Rules', icon: Sliders },
         { modKey: 'mod:settings_custom_fields', to: '/settings/custom-fields', label: 'Custom Fields', icon: ListPlus },
-        { modKey: 'mod:settings_smtp', to: '/settings/smtp', label: 'SMTP / Email Settings', icon: Mail },
+        { modKey: 'mod:settings_smtp', to: '/settings/smtp', label: 'Email Settings', icon: Mail },
         { modKey: 'mod:settings_notifications', to: '/settings/notifications', label: 'Notification Templates', icon: BellRing },
         { modKey: 'mod:settings_expense_categories', to: '/settings/expense-categories', label: 'Expense Categories', icon: Tag },
         { modKey: 'mod:settings_audit_logs', to: '/settings/audit-logs', label: 'Audit Activity Logs', icon: ShieldCheck }

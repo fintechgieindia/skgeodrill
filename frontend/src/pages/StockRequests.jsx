@@ -113,7 +113,7 @@ export default function StockRequests() {
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <ClipboardList className="w-5 h-5 text-blue-600" />
-            Stock Requests (Warehouse Indents)
+            Stock Requests
           </h1>
           <p className="text-xs text-slate-500">Warehouses submit vehicle/spare-part requests to India Main Hub for approval & export.</p>
         </div>

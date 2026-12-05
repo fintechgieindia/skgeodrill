@@ -1,7 +1,7 @@
 const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requirePermission } = require('../middleware/auth');
-const { generateNextCode, getSetting, ensureStockRow, logStockMovement, generateNextVehicleUnits } = require('../utils/helpers');
+const { generateNextCode, getSetting, ensureStockRow, logStockMovement, generateNextVehicleUnits, getLocalDateString } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
 const { notifyPurchaseOrder } = require('../utils/mailer');
 const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
@@ -131,7 +131,7 @@ router.post('/', authenticate, requirePermission('mod:purchase_orders', 'owner',
         Number(supplier_id),
         destId,
         status || 'ordered',
-        order_date || new Date().toISOString().slice(0, 10),
+        order_date || getLocalDateString(),
         expected_date || null,
         currency || 'INR',
         totals.subtotalAmount,

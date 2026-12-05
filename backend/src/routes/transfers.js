@@ -1,7 +1,7 @@
 const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requirePermission, isWarehouseScoped } = require('../middleware/auth');
-const { generateNextCode, getSetting, ensureStockRow, logStockMovement } = require('../utils/helpers');
+const { generateNextCode, getSetting, ensureStockRow, logStockMovement, getLocalDateString } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
 const { notifyTransfer } = require('../utils/mailer');
 const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
@@ -351,7 +351,7 @@ router.post('/', authenticate, async (req, res) => {
         fromLocId,
         toLocId,
         initialStatus,
-        dispatch_date || new Date().toISOString().slice(0, 10),
+        dispatch_date || getLocalDateString(),
         expected_arrival_date || null,
         initialStatus === 'received' ? new Date() : null,
         transport_mode || (transfer_type === 'warehouse_to_warehouse' ? 'air' : 'sea'),
@@ -564,7 +564,7 @@ router.patch('/:id/dispatch', authenticate, requirePermission(['mod:transfers_ex
       }
     }
 
-    await conn.query("UPDATE transfers SET status = 'in_transit', dispatch_date = CURDATE() WHERE id = ?", [transferId]);
+    await conn.query("UPDATE transfers SET status = 'in_transit', dispatch_date = ? WHERE id = ?", [getLocalDateString(), transferId]);
     await conn.commit();
     notifyTransfer(transferId, 'transfer_dispatched', req.user.name);
     await recordAudit(req.user, 'TRANSFER_DISPATCHED', 'transfer', transferId, `${tr.transfer_number} -> in_transit`);

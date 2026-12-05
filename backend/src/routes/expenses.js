@@ -1,7 +1,7 @@
 const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requireRoles, requirePermission, isWarehouseScoped } = require('../middleware/auth');
-const { generateNextCode, getSetting } = require('../utils/helpers');
+const { generateNextCode, getSetting, getLocalDateString } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
 const { notifyExpenseRecorded } = require('../utils/mailer');
 const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
@@ -327,7 +327,7 @@ router.post('/', authenticate, requirePermission(['mod:expenses_purchase', 'mod:
         locId,
         po_id ? Number(po_id) : null,
         transfer_id ? Number(transfer_id) : null,
-        expense_date || new Date().toISOString().slice(0, 10),
+        expense_date || getLocalDateString(),
         Number(amount),
         currency || 'INR',
         rate,
@@ -388,7 +388,7 @@ router.put('/:id', authenticate, requirePermission(['mod:expenses_purchase', 'mo
         targetLocId,
         po_id ? Number(po_id) : null,
         transfer_id ? Number(transfer_id) : null,
-        expense_date || new Date().toISOString().slice(0, 10),
+        expense_date || getLocalDateString(),
         Number(amount),
         currency || 'INR',
         rate,

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Truck, Package, Ship, AlertTriangle, ShoppingCart, DollarSign,
+  Truck, Package, Ship, AlertTriangle, ShoppingCart, IndianRupee,
   Filter, RefreshCw, ArrowRight, Pickaxe, Warehouse
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend } from 'recharts';
@@ -223,7 +223,7 @@ export default function Dashboard() {
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">Tracked Expenses (INR)</span>
-            <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600"><DollarSign className="w-4 h-4" /></div>
+            <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600"><IndianRupee className="w-4 h-4" /></div>
           </div>
           <div className="text-2xl font-bold text-slate-900 mt-2">{formatINR(kpis.total_expense_inr)}</div>
           <div className="text-xs text-slate-500 mt-1">

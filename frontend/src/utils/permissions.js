@@ -6,7 +6,7 @@ export const MODULE_GROUPS = [
     group: 'Dashboard',
     modules: [
       { key: 'mod:dashboard', label: 'Overview', to: '/' },
-      { key: 'mod:reorder_alerts', label: 'What to Buy (Alerts)', to: '/reorder-alerts' }
+      { key: 'mod:reorder_alerts', label: 'Low Stock', to: '/reorder-alerts' }
     ]
   },
   {
@@ -27,7 +27,7 @@ export const MODULE_GROUPS = [
   {
     group: 'Exports & Transfers',
     modules: [
-      { key: 'mod:stock_requests', label: 'Stock Requests (Indents)', to: '/stock-requests' },
+      { key: 'mod:stock_requests', label: 'Stock Requests', to: '/stock-requests' },
       { key: 'mod:transfers_exports', label: 'India → Warehouse Exports', to: '/transfers/exports' },
       { key: 'mod:transfers_mining', label: 'India → Mining Areas', to: '/transfers/mining' },
       { key: 'mod:transfers_wh', label: 'Warehouse ↔ Warehouse', to: '/transfers/inter-warehouse' },
@@ -52,15 +52,15 @@ export const MODULE_GROUPS = [
     ]
   },
   {
-    group: 'Settings & Admin',
+    group: 'Settings',
     modules: [
       { key: 'mod:settings_company', label: 'Company Settings', to: '/settings/company' },
       { key: 'mod:settings_theme', label: 'Theme Settings', to: '/settings/theme' },
       { key: 'mod:settings_locations', label: 'Warehouses & Mining Areas', to: '/settings/locations' },
-      { key: 'mod:settings_users', label: 'Users, Roles & Permissions', to: '/settings/users' },
+      { key: 'mod:settings_users', label: 'Roles & Permissions', to: '/settings/users' },
       { key: 'mod:settings_rules', label: 'Product & Transfer Rules', to: '/settings/rules' },
       { key: 'mod:settings_custom_fields', label: 'Custom Fields', to: '/settings/custom-fields' },
-      { key: 'mod:settings_smtp', label: 'SMTP / Email Settings', to: '/settings/smtp' },
+      { key: 'mod:settings_smtp', label: 'Email Settings', to: '/settings/smtp' },
       { key: 'mod:settings_notifications', label: 'Notification Templates', to: '/settings/notifications' },
       { key: 'mod:settings_expense_categories', label: 'Expense Categories', to: '/settings/expense-categories' },
       { key: 'mod:settings_audit_logs', label: 'Audit Activity Logs', to: '/settings/audit-logs' }

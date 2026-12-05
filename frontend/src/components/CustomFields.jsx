@@ -80,7 +80,7 @@ export const CUSTOM_FIELD_MODULE_OPTIONS = [
   },
   {
     key: 'stock_requests',
-    label: 'Stock Requests (Indents)',
+    label: 'Stock Requests',
     description: 'Track project code, site engineer, or approval ref on indents.',
     builtInFields: [
       { label: 'Requesting Warehouse', key: 'requesting_location_id', type: 'select', required: true },

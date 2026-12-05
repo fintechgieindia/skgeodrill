@@ -84,7 +84,7 @@ export default function InventoryStock() {
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <Boxes className="w-5 h-5 text-blue-600" />
-            {isWarehouseManager ? 'My Warehouse Live Stock' : 'Live Stock (India Hub, Warehouses & Mining)'}
+            {isWarehouseManager ? 'My Warehouse Live Stock' : 'Live Stock'}
           </h1>
           <p className="text-xs text-slate-500">Available, In-Transit, Damaged quantities and Min Stock alert thresholds.</p>
         </div>

@@ -388,7 +388,7 @@ export function UsersRolesSettings() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-600" /> Users, Roles & Permissions
+            <Users className="w-5 h-5 text-blue-600" /> Roles & Permissions
           </h1>
           <p className="text-xs text-slate-500">View all existing Roles &amp; Permissions separately or manage assigned User accounts.</p>
         </div>
@@ -1851,7 +1851,7 @@ export function SmtpSettings() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-            <Mail className="w-5 h-5 text-blue-600" /> SMTP / Email Settings
+            <Mail className="w-5 h-5 text-blue-600" /> Email Settings
           </h1>
           <p className="text-xs text-slate-500">
             Configure your outgoing SMTP mail server (Gmail, Outlook, Zoho, or custom domain SMTP) and verify connectivity.

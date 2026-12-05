@@ -142,11 +142,19 @@ async function generateNextVehicleUnits(conn, productId, sku, count, providedSer
   return results;
 }
 
+/**
+ * Returns current calendar date (YYYY-MM-DD) in business timezone (IST) instead of UTC.
+ */
+function getLocalDateString(timeZone = 'Asia/Kolkata') {
+  return new Date().toLocaleDateString('en-CA', { timeZone });
+}
+
 module.exports = {
   generateNextCode,
   getSetting,
   ensureStockRow,
   logStockMovement,
   buildPartialUpdate,
-  generateNextVehicleUnits
+  generateNextVehicleUnits,
+  getLocalDateString
 };

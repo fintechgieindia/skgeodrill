@@ -25,7 +25,13 @@ export function formatCurrency(amount, currency = 'INR') {
 
 export function formatDate(dateStr) {
   if (!dateStr) return '—';
-  return String(dateStr).slice(0, 10);
+  const raw = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const dt = new Date(raw);
+  if (!Number.isNaN(dt.getTime())) {
+    return dt.toLocaleDateString('en-CA');
+  }
+  return raw.slice(0, 10);
 }
 
 export function formatDateTime(dateStr) {

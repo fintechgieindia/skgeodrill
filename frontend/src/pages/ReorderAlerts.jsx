@@ -43,7 +43,7 @@ export default function ReorderAlerts() {
         <div>
           <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-rose-500" />
-            {isWarehouseManager ? 'Low Stock Alerts (My Warehouse)' : 'What Needs to Buy (Reorder & Demand Alerts)'}
+            {isWarehouseManager ? 'Low Stock Alerts (My Warehouse)' : 'Low Stock (Reorder & Demand Alerts)'}
           </h1>
           <p className="text-xs text-slate-500">
             Calculates deficit against Minimum Stock Levels + Pending Warehouse Indents, minus stock already on PO / In-Transit.
