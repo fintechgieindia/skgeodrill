@@ -4,6 +4,7 @@ const { authenticate, requirePermission } = require('../middleware/auth');
 const { generateNextCode, getSetting, ensureStockRow, logStockMovement, generateNextVehicleUnits } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
 const { notifyPurchaseOrder } = require('../utils/mailer');
+const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
 
 const router = express.Router();
 
@@ -94,7 +95,7 @@ router.get('/', authenticate, requirePermission(['mod:purchase_orders', 'mod:exp
       }
     }
 
-    res.json({ purchaseOrders: orders });
+    res.json({ purchaseOrders: attachCustomFields(orders) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load purchase orders', error: err.message });
   }
@@ -103,10 +104,12 @@ router.get('/', authenticate, requirePermission(['mod:purchase_orders', 'mod:exp
 router.post('/', authenticate, requirePermission('mod:purchase_orders', 'owner', 'india_manager'), async (req, res) => {
   const conn = await pool.getConnection();
   try {
-    const { supplier_id, destination_location_id, order_date, expected_date, status, currency, gst_percent, notes, items } = req.body;
+    const { supplier_id, destination_location_id, order_date, expected_date, status, currency, gst_percent, notes, items, custom_fields } = req.body;
     if (!supplier_id || !Array.isArray(items) || !items.length) {
       return res.status(400).json({ message: 'Supplier and at least one item are required' });
     }
+
+    const cfJson = await prepareCustomFields('purchase_orders', custom_fields, null, conn);
 
     let destId = destination_location_id ? Number(destination_location_id) : null;
     if (!destId) {
@@ -121,8 +124,8 @@ router.post('/', authenticate, requirePermission('mod:purchase_orders', 'owner',
 
     await conn.beginTransaction();
     const [poRes] = await conn.query(
-      `INSERT INTO purchase_orders (po_number, supplier_id, destination_location_id, status, order_date, expected_date, currency, subtotal_amount, gst_percent, gst_amount, total_amount, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO purchase_orders (po_number, supplier_id, destination_location_id, status, order_date, expected_date, currency, subtotal_amount, gst_percent, gst_amount, total_amount, notes, custom_fields, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         poNumber,
         Number(supplier_id),
@@ -136,6 +139,7 @@ router.post('/', authenticate, requirePermission('mod:purchase_orders', 'owner',
         totals.gstAmount,
         totals.totalAmount,
         notes || null,
+        cfJson,
         req.user.id
       ]
     );
@@ -155,6 +159,7 @@ router.post('/', authenticate, requirePermission('mod:purchase_orders', 'owner',
     res.status(201).json({ id: poId, po_number: poNumber, message: 'Purchase Order created' });
   } catch (err) {
     await conn.rollback();
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to create PO', error: err.message });
   } finally {
     conn.release();
@@ -168,7 +173,7 @@ router.put('/:id', authenticate, requirePermission('mod:purchase_orders', 'owner
   const conn = await pool.getConnection();
   try {
     const poId = Number(req.params.id);
-    const { supplier_id, expected_date, currency, gst_percent, notes, items } = req.body;
+    const { supplier_id, expected_date, currency, gst_percent, notes, items, custom_fields } = req.body;
     if (!Array.isArray(items) || !items.length) {
       return res.status(400).json({ message: 'At least one product line is required' });
     }
@@ -185,10 +190,14 @@ router.put('/:id', authenticate, requirePermission('mod:purchase_orders', 'owner
       return res.status(400).json({ message: 'Only unreceived Purchase Orders can be edited' });
     }
 
+    const cfJson = custom_fields !== undefined
+      ? await prepareCustomFields('purchase_orders', custom_fields, existingPo.custom_fields, conn)
+      : existingPo.custom_fields;
+
     const totals = calculatePoLineItems(items, gst_percent);
     await conn.query(
       `UPDATE purchase_orders
-       SET supplier_id = ?, expected_date = ?, currency = ?, subtotal_amount = ?, gst_percent = ?, gst_amount = ?, total_amount = ?, notes = ?
+       SET supplier_id = ?, expected_date = ?, currency = ?, subtotal_amount = ?, gst_percent = ?, gst_amount = ?, total_amount = ?, notes = ?, custom_fields = ?
        WHERE id = ?`,
       [
         supplier_id ? Number(supplier_id) : existingPo.supplier_id,
@@ -199,6 +208,7 @@ router.put('/:id', authenticate, requirePermission('mod:purchase_orders', 'owner
         totals.gstAmount,
         totals.totalAmount,
         notes ?? existingPo.notes,
+        cfJson,
         poId
       ]
     );
@@ -217,6 +227,7 @@ router.put('/:id', authenticate, requirePermission('mod:purchase_orders', 'owner
     res.json({ message: 'Purchase Order updated', total_amount: totals.totalAmount });
   } catch (err) {
     await conn.rollback();
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to update PO', error: err.message });
   } finally {
     conn.release();

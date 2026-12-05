@@ -3,10 +3,12 @@ import { Building2, Plus, Edit2, Trash2, Search, X } from 'lucide-react';
 import api from '../api/client';
 import Modal from '../components/Modal';
 import { CountrySelect, applyCountryPhoneCode, normalizeOptionalPhone } from '../components/QuickAddModals';
+import { useCustomFields, CustomFieldInputs, formatCustomFieldValue } from '../components/CustomFields';
 
-const EMPTY = { code: '', name: '', contact_person: '', email: '', phone: '+91 ', country: 'India', city: '', currency: 'INR', lead_time_days: 14 };
+const EMPTY = { code: '', name: '', contact_person: '', email: '', phone: '+91 ', country: 'India', city: '', currency: 'INR', lead_time_days: 14, custom_fields: {} };
 
 export default function Suppliers() {
+  const { fields: customFields, tableFields } = useCustomFields('suppliers');
   const [suppliers, setSuppliers] = useState([]);
   const [search, setSearch] = useState('');
   const [countryFilter, setCountryFilter] = useState('');
@@ -46,7 +48,7 @@ export default function Suppliers() {
 
   const openNew = () => {
     setEditing(null);
-    setForm(EMPTY);
+    setForm({ ...EMPTY, custom_fields: {} });
     setOpen(true);
   };
 
@@ -61,7 +63,8 @@ export default function Suppliers() {
       country: s.country || 'India',
       city: s.city || '',
       currency: s.currency || 'INR',
-      lead_time_days: s.lead_time_days || 14
+      lead_time_days: s.lead_time_days || 14,
+      custom_fields: s.custom_fields || {}
     });
     setOpen(true);
   };
@@ -163,13 +166,16 @@ export default function Suppliers() {
                 <th className="px-4 py-3">Currency</th>
                 <th className="px-4 py-3 text-center">Lead Time</th>
                 <th className="px-4 py-3 text-center">Total POs</th>
+                {tableFields.map((f) => (
+                  <th key={f.id} className="px-4 py-3">{f.label}</th>
+                ))}
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredSuppliers.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={11 + tableFields.length} className="px-4 py-8 text-center text-slate-500">
                     No suppliers match the selected filters.
                   </td>
                 </tr>
@@ -185,6 +191,9 @@ export default function Suppliers() {
                   <td className="px-4 py-3 font-medium">{s.currency}</td>
                   <td className="px-4 py-3 text-center">{s.lead_time_days} days</td>
                   <td className="px-4 py-3 text-center font-bold">{s.total_orders}</td>
+                  {tableFields.map((f) => (
+                    <td key={f.id} className="px-4 py-3 text-slate-600">{formatCustomFieldValue(f, s.custom_fields)}</td>
+                  ))}
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1">
                       <button type="button" onClick={() => openEdit(s)} title="Edit" className="p-1.5 rounded hover:bg-slate-100 text-slate-600">
@@ -258,6 +267,11 @@ export default function Suppliers() {
               <input type="number" value={form.lead_time_days} onChange={(e) => setForm((f) => ({ ...f, lead_time_days: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
             </div>
           </div>
+          <CustomFieldInputs
+            fields={customFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setOpen(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">{editing ? 'Update Supplier' : 'Save Supplier'}</button>

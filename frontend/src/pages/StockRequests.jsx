@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ClipboardList, Plus, Check, X, Ship, Trash2 } from 'lucide-react';
+import { ClipboardList, Plus, Check, X, Ship, Trash2, Edit2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -7,13 +7,16 @@ import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
 import { QuickLocationModal, QuickProductModal } from '../components/QuickAddModals';
 import { formatDate } from '../utils/format';
+import { useCustomFields, CustomFieldInputs, CustomFieldBadges } from '../components/CustomFields';
 
 export default function StockRequests() {
   const { isWarehouseManager, isOwner, isIndiaManager, user, refreshBadges } = useAuth();
+  const { fields: customFields, tableFields } = useCustomFields('stock_requests');
   const [requests, setRequests] = useState([]);
   const [locations, setLocations] = useState([]);
   const [products, setProducts] = useState([]);
   const [openCreate, setOpenCreate] = useState(false);
+  const [editingReq, setEditingReq] = useState(null);
   const [quickLocOpen, setQuickLocOpen] = useState(false);
   const [quickProdOpen, setQuickProdOpen] = useState(false);
   const [form, setForm] = useState({
@@ -21,6 +24,7 @@ export default function StockRequests() {
     priority: 'normal',
     needed_by: '',
     notes: '',
+    custom_fields: {},
     items: [{ product_id: '', requested_qty: 1 }]
   });
   const navigate = useNavigate();
@@ -41,15 +45,51 @@ export default function StockRequests() {
     load();
   }, []);
 
+  const emptyRequestForm = () => ({
+    requesting_location_id: '',
+    priority: 'normal',
+    needed_by: '',
+    notes: '',
+    custom_fields: {},
+    items: [{ product_id: '', requested_qty: 1 }]
+  });
+
+  const openNewModal = () => {
+    setEditingReq(null);
+    setForm(emptyRequestForm());
+    setOpenCreate(true);
+  };
+
+  const openEditModal = (req) => {
+    setEditingReq(req);
+    setForm({
+      requesting_location_id: String(req.requesting_location_id || ''),
+      priority: req.priority || 'normal',
+      needed_by: req.needed_by ? String(req.needed_by).slice(0, 10) : '',
+      notes: req.notes || '',
+      custom_fields: req.custom_fields || {},
+      items: (req.items || []).length
+        ? req.items.map((it) => ({ product_id: String(it.product_id), requested_qty: Number(it.requested_qty || 1) }))
+        : [{ product_id: '', requested_qty: 1 }]
+    });
+    setOpenCreate(true);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      await api.post('/stock-requests', {
+      const payload = {
         ...form,
         requesting_location_id: isWarehouseManager ? user.location_id : form.requesting_location_id
-      });
+      };
+      if (editingReq) {
+        await api.put(`/stock-requests/${editingReq.id}`, payload);
+      } else {
+        await api.post('/stock-requests', payload);
+      }
       setOpenCreate(false);
-      setForm({ requesting_location_id: '', priority: 'normal', needed_by: '', notes: '', items: [{ product_id: '', requested_qty: 1 }] });
+      setEditingReq(null);
+      setForm(emptyRequestForm());
       load();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to submit stock request');
@@ -74,7 +114,7 @@ export default function StockRequests() {
         {isWarehouseManager && (
           <button
             type="button"
-            onClick={() => setOpenCreate(true)}
+            onClick={openNewModal}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
           >
             <Plus className="w-4 h-4" /> New Stock Request
@@ -96,57 +136,66 @@ export default function StockRequests() {
                   From: <b className="text-slate-800">{req.requesting_location_name}</b> → Source: <b>{req.source_location_name}</b> • Needed by: {formatDate(req.needed_by)}
                 </div>
                 {req.notes && <div className="text-xs text-slate-600 mt-1 italic">"{req.notes}"</div>}
+                <CustomFieldBadges fields={tableFields} values={req.custom_fields} />
               </div>
 
-              {!isWarehouseManager && (
-                <div className="flex items-center gap-2">
-                  {req.status === 'pending' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleReview(req.id, 'approved')}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
-                      >
-                        <Check className="w-3.5 h-3.5" /> Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleReview(req.id, 'rejected')}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100"
-                      >
-                        <X className="w-3.5 h-3.5" /> Reject
-                      </button>
-                    </>
-                  )}
-                  {req.status === 'approved' && (
+              <div className="flex items-center gap-2">
+                {!isWarehouseManager && req.status === 'pending' && (
+                  <>
                     <button
                       type="button"
-                      onClick={() => navigate('/transfers/exports', { state: { fromRequest: req } })}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                      onClick={() => handleReview(req.id, 'approved')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
                     >
-                      <Ship className="w-3.5 h-3.5" /> Convert to Export
+                      <Check className="w-3.5 h-3.5" /> Approve
                     </button>
-                  )}
-                  {req.status !== 'fulfilled' && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (!confirm(`Delete ${req.request_number}?`)) return;
-                        try {
-                          await api.delete(`/stock-requests/${req.id}`);
-                          load();
-                        } catch (err) {
-                          alert(err.response?.data?.message || 'Failed to delete request');
-                        }
-                      }}
-                      title="Delete Request"
-                      className="p-1.5 rounded-lg border border-rose-200 text-rose-500 hover:bg-rose-50"
+                      onClick={() => handleReview(req.id, 'rejected')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-100"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <X className="w-3.5 h-3.5" /> Reject
                     </button>
-                  )}
-                </div>
-              )}
+                  </>
+                )}
+                {!isWarehouseManager && req.status === 'approved' && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/transfers/exports', { state: { fromRequest: req } })}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                  >
+                    <Ship className="w-3.5 h-3.5" /> Convert to Export
+                  </button>
+                )}
+                {req.status === 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(req)}
+                    title="Edit Request"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" /> Edit
+                  </button>
+                )}
+                {req.status !== 'fulfilled' && (!isWarehouseManager || Number(req.requesting_location_id) === Number(user?.location_id)) && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!confirm(`Delete ${req.request_number}?`)) return;
+                      try {
+                        await api.delete(`/stock-requests/${req.id}`);
+                        load();
+                      } catch (err) {
+                        alert(err.response?.data?.message || 'Failed to delete request');
+                      }
+                    }}
+                    title="Delete Request"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-600 text-xs font-semibold hover:bg-rose-100"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="mt-3 flex flex-wrap gap-2">
@@ -160,7 +209,7 @@ export default function StockRequests() {
         ))}
       </div>
 
-      <Modal open={openCreate} onClose={() => setOpenCreate(false)} title="Submit Stock Request">
+      <Modal open={openCreate} onClose={() => { setOpenCreate(false); setEditingReq(null); }} title={editingReq ? `Edit Stock Request — ${editingReq.request_number}` : 'Submit Stock Request'}>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {!isWarehouseManager && (
@@ -270,9 +319,15 @@ export default function StockRequests() {
             />
           </div>
 
+          <CustomFieldInputs
+            fields={customFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
+
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setOpenCreate(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
-            <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Submit Request</button>
+            <button type="button" onClick={() => { setOpenCreate(false); setEditingReq(null); }} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+            <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">{editingReq ? 'Update Request' : 'Submit Request'}</button>
           </div>
         </form>
       </Modal>

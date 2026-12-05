@@ -112,7 +112,7 @@ export default function StockLedger() {
   const handleExportPDF = () => {
     if (!filteredLedger.length) return;
     downloadPDF({
-      title: 'SK Gro Drill — Stock Movement Ledger',
+      title: 'SK Geo Drill — Stock Movement Ledger',
       subtitle: `Filter: ${movementType ? movementType.replace(/_/g, ' ').toUpperCase() : 'ALL'} • Records: ${filteredLedger.length} • Generated: ${formatDateTime(new Date().toISOString())}`,
       columns: ['S.No', 'Date', 'Location', 'Source -> Destination', 'SKU', 'Product', 'Movement', 'Qty', 'Reference', 'Remarks', 'By'],
       rows: filteredLedger.map((row, idx) => [

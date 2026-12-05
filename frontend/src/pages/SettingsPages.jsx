@@ -1,9 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MapPin, Users, Sliders, Tag, ShieldCheck, Plus, Save, Edit2, Trash2, Building2, Upload, X, Mail, Eye, EyeOff, Send, CheckCircle2, Palette, RotateCcw, BellRing } from 'lucide-react';
+import { MapPin, Users, Sliders, Tag, ShieldCheck, Plus, Save, Edit2, Trash2, Building2, Upload, X, Mail, Eye, EyeOff, Send, CheckCircle2, Palette, RotateCcw, BellRing, FileSpreadsheet, FileText, ListPlus } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import Modal from '../components/Modal';
 import StatusBadge from '../components/StatusBadge';
+import {
+  CUSTOM_FIELD_MODULE_OPTIONS,
+  CUSTOM_FIELD_TYPE_OPTIONS,
+  useCustomFields,
+  CustomFieldInputs,
+  formatCustomFieldValue
+} from '../components/CustomFields';
 import { QuickLocationModal, LocationTypeSelect, ManageLocationTypesModal, ExpenseScopeSelect, ManageExpenseScopesModal, CountrySelect, applyCountryPhoneCode, normalizeOptionalPhone } from '../components/QuickAddModals';
 import {
   MODULE_GROUPS,
@@ -12,11 +19,12 @@ import {
   getEffectiveModuleKeys,
   hasGlobalDataScope
 } from '../utils/permissions';
-import { formatDate, isLightHexColor, normalizeHexInput } from '../utils/format';
+import { formatDate, formatDateTime, downloadCSV, downloadPDF, isLightHexColor, normalizeHexInput } from '../utils/format';
 
-const EMPTY_LOCATION = { code: '', name: '', type: 'warehouse', country: '', city: '', currency: 'USD', manager_name: '', phone: '' };
+const EMPTY_LOCATION = { code: '', name: '', type: 'warehouse', country: '', city: '', currency: 'USD', manager_name: '', phone: '', custom_fields: {} };
 
 export function LocationsSettings() {
+  const { fields: locCustomFields, tableFields: locTableCustomFields } = useCustomFields('locations');
   const [locations, setLocations] = useState([]);
   const [open, setOpen] = useState(false);
   const [typesModalOpen, setTypesModalOpen] = useState(false);
@@ -43,7 +51,8 @@ export function LocationsSettings() {
       city: loc.city || '',
       currency: loc.currency || 'USD',
       manager_name: loc.manager_name || '',
-      phone: loc.phone || ''
+      phone: loc.phone || '',
+      custom_fields: loc.custom_fields || {}
     });
     setOpen(true);
   };
@@ -119,6 +128,9 @@ export function LocationsSettings() {
                 <th className="px-4 py-3">Currency</th>
                 <th className="px-4 py-3">Manager</th>
                 <th className="px-4 py-3">Phone</th>
+                {locTableCustomFields.map((cf) => (
+                  <th key={cf.id} className="px-4 py-3 whitespace-nowrap">{cf.label}</th>
+                ))}
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -133,6 +145,11 @@ export function LocationsSettings() {
                   <td className="px-4 py-3 font-medium">{l.currency}</td>
                   <td className="px-4 py-3">{l.manager_name || '—'}</td>
                   <td className="px-4 py-3 text-slate-600 whitespace-nowrap">{l.phone || '—'}</td>
+                  {locTableCustomFields.map((cf) => (
+                    <td key={cf.id} className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                      {formatCustomFieldValue(cf, l.custom_fields)}
+                    </td>
+                  ))}
                   <td className="px-4 py-3">
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${l.is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
                       {l.is_active ? 'Active' : 'Inactive'}
@@ -201,6 +218,11 @@ export function LocationsSettings() {
               <input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
             </div>
           </div>
+          <CustomFieldInputs
+            fields={locCustomFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((f) => ({ ...f, custom_fields: cf }))}
+          />
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setOpen(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">{editing ? 'Update Location' : 'Save Location'}</button>
@@ -220,6 +242,7 @@ export function LocationsSettings() {
 const ALL_MODULES_FLAT = MODULE_GROUPS.flatMap((g) => g.modules);
 
 export function UsersRolesSettings() {
+  const { fields: userCustomFields, tableFields: userTableFields } = useCustomFields('users');
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -231,7 +254,7 @@ export function UsersRolesSettings() {
   const [editingRole, setEditingRole] = useState(null);
   const [quickLocOpen, setQuickLocOpen] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ name: '', email: '', password: '', role_id: '3', location_id: '', phone: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', role_id: '3', location_id: '', phone: '', custom_fields: {} });
   const [roleForm, setRoleForm] = useState({ code: '', name: '', description: '', permissions: WAREHOUSE_DEFAULT_MODULES });
 
   const load = async () => {
@@ -277,7 +300,7 @@ export function UsersRolesSettings() {
 
   const openNew = () => {
     setEditing(null);
-    setForm({ name: '', email: '', password: '', role_id: '3', location_id: '', phone: '' });
+    setForm({ name: '', email: '', password: '', role_id: '3', location_id: '', phone: '', custom_fields: {} });
     setOpen(true);
   };
 
@@ -289,7 +312,8 @@ export function UsersRolesSettings() {
       password: '',
       role_id: String(u.role_id),
       location_id: u.location_id ? String(u.location_id) : '',
-      phone: u.phone || ''
+      phone: u.phone || '',
+      custom_fields: u.custom_fields || {}
     });
     setOpen(true);
   };
@@ -304,7 +328,7 @@ export function UsersRolesSettings() {
       }
       setOpen(false);
       setEditing(null);
-      setForm({ name: '', email: '', password: '', role_id: '3', location_id: '', phone: '' });
+      setForm({ name: '', email: '', password: '', role_id: '3', location_id: '', phone: '', custom_fields: {} });
       load();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to save user');
@@ -549,6 +573,9 @@ export function UsersRolesSettings() {
                 <th className="px-4 py-3">Role</th>
                 <th className="px-4 py-3">Assigned Location</th>
                 <th className="px-4 py-3">Status</th>
+                {userTableFields.map((f) => (
+                  <th key={f.id} className="px-4 py-3">{f.label}</th>
+                ))}
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -565,6 +592,9 @@ export function UsersRolesSettings() {
                       {u.is_active ? 'Active' : 'Inactive'}
                     </span>
                   </td>
+                  {userTableFields.map((f) => (
+                    <td key={f.id} className="px-4 py-3 text-slate-600">{formatCustomFieldValue(f, u.custom_fields)}</td>
+                  ))}
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1.5">
                       <button type="button" onClick={() => openEdit(u)} className="p-1.5 rounded hover:bg-slate-100 text-slate-600" title="Edit User">
@@ -635,6 +665,11 @@ export function UsersRolesSettings() {
               </p>
             </div>
           </div>
+          <CustomFieldInputs
+            fields={userCustomFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setOpen(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">{editing ? 'Update User' : 'Create User'}</button>
@@ -873,9 +908,12 @@ export function RulesSettings() {
 }
 
 export function ExpenseCategoriesSettings() {
+  const { fields: catCustomFields, tableFields: catTableFields } = useCustomFields('expense_categories');
   const [cats, setCats] = useState([]);
   const [scopesOpen, setScopesOpen] = useState(false);
-  const [form, setForm] = useState({ code: '', name: '', expense_scope: 'export' });
+  const [editingCat, setEditingCat] = useState(null);
+  const [editForm, setEditForm] = useState({ name: '', expense_scope: 'export', custom_fields: {} });
+  const [form, setForm] = useState({ code: '', name: '', expense_scope: 'export', custom_fields: {} });
 
   const load = () => api.get('/expenses/categories').then((r) => setCats(r.data.categories || []));
   useEffect(() => { load(); }, []);
@@ -884,10 +922,21 @@ export function ExpenseCategoriesSettings() {
     e.preventDefault();
     try {
       await api.post('/expenses/categories', form);
-      setForm({ code: '', name: '', expense_scope: 'export' });
+      setForm({ code: '', name: '', expense_scope: 'export', custom_fields: {} });
       load();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to add category');
+    }
+  };
+
+  const handleUpdateCat = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put(`/expenses/categories/${editingCat.id}`, editForm);
+      setEditingCat(null);
+      load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to update category');
     }
   };
 
@@ -909,61 +958,115 @@ export function ExpenseCategoriesSettings() {
         </button>
       </div>
 
-      <form onSubmit={handleAdd} className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Code *</label>
-          <input required value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} placeholder="Code (e.g. EXP-TAX)" className="w-full px-3 py-2 text-xs border rounded-lg" />
+      <form onSubmit={handleAdd} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Code *</label>
+            <input required value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} placeholder="Code (e.g. EXP-TAX)" className="w-full px-3 py-2 text-xs border rounded-lg" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Category Name *</label>
+            <input required value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Category Name" className="w-full px-3 py-2 text-xs border rounded-lg" />
+          </div>
+          <ExpenseScopeSelect
+            value={form.expense_scope}
+            onChange={(val) => setForm((f) => ({ ...f, expense_scope: val }))}
+          />
+          <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">+ Add Category</button>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">Category Name *</label>
-          <input required value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Category Name" className="w-full px-3 py-2 text-xs border rounded-lg" />
-        </div>
-        <ExpenseScopeSelect
-          value={form.expense_scope}
-          onChange={(val) => setForm((f) => ({ ...f, expense_scope: val }))}
+        <CustomFieldInputs
+          fields={catCustomFields}
+          values={form.custom_fields}
+          onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
         />
-        <button type="submit" className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">+ Add Category</button>
       </form>
 
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
-            <tr>
-              <th className="px-4 py-3">Code</th>
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Scope</th>
-              <th className="px-4 py-3 text-right">Delete</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {cats.map((c) => (
-              <tr key={c.id}>
-                <td className="px-4 py-3 font-mono font-bold text-blue-700">{c.code}</td>
-                <td className="px-4 py-3 font-semibold">{c.name}</td>
-                <td className="px-4 py-3 capitalize">{c.expense_scope}</td>
-                <td className="px-4 py-3 text-right">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      if (!confirm(`Delete category ${c.name}?`)) return;
-                      try {
-                        await api.delete(`/expenses/categories/${c.id}`);
-                        load();
-                      } catch (err) {
-                        alert(err.response?.data?.message || 'Failed to delete category');
-                      }
-                    }}
-                    className="p-1.5 rounded hover:bg-rose-50 text-rose-500"
-                    title="Delete Category"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
+              <tr>
+                <th className="px-4 py-3">Code</th>
+                <th className="px-4 py-3">Name</th>
+                <th className="px-4 py-3">Scope</th>
+                {catTableFields.map((f) => (
+                  <th key={f.id} className="px-4 py-3">{f.label}</th>
+                ))}
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {cats.map((c) => (
+                <tr key={c.id}>
+                  <td className="px-4 py-3 font-mono font-bold text-blue-700">{c.code}</td>
+                  <td className="px-4 py-3 font-semibold">{c.name}</td>
+                  <td className="px-4 py-3 capitalize">{c.expense_scope}</td>
+                  {catTableFields.map((f) => (
+                    <td key={f.id} className="px-4 py-3 text-slate-600">{formatCustomFieldValue(f, c.custom_fields)}</td>
+                  ))}
+                  <td className="px-4 py-3 text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCat(c);
+                          setEditForm({
+                            name: c.name || '',
+                            expense_scope: c.expense_scope || 'export',
+                            custom_fields: c.custom_fields || {}
+                          });
+                        }}
+                        className="p-1.5 rounded hover:bg-slate-100 text-slate-600"
+                        title="Edit Category"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!confirm(`Delete category ${c.name}?`)) return;
+                          try {
+                            await api.delete(`/expenses/categories/${c.id}`);
+                            load();
+                          } catch (err) {
+                            alert(err.response?.data?.message || 'Failed to delete category');
+                          }
+                        }}
+                        className="p-1.5 rounded hover:bg-rose-50 text-rose-500"
+                        title="Delete Category"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      <Modal open={!!editingCat} onClose={() => setEditingCat(null)} title={`Edit Category — ${editingCat?.code || ''}`}>
+        <form onSubmit={handleUpdateCat} className="space-y-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Category Name *</label>
+            <input required value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 text-sm border rounded-lg" />
+          </div>
+          <ExpenseScopeSelect
+            value={editForm.expense_scope}
+            onChange={(val) => setEditForm((f) => ({ ...f, expense_scope: val }))}
+          />
+          <CustomFieldInputs
+            fields={catCustomFields}
+            values={editForm.custom_fields}
+            onChange={(cf) => setEditForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setEditingCat(null)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+            <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Save Changes</button>
+          </div>
+        </form>
+      </Modal>
 
       <ManageExpenseScopesModal
         open={scopesOpen}
@@ -974,50 +1077,120 @@ export function ExpenseCategoriesSettings() {
   );
 }
 
+const formatAuditEntity = (log) => {
+  const type = log?.entity_type || '-';
+  return log?.entity_id ? `${type} (ID: ${log.entity_id})` : type;
+};
+
 export function AuditLogsSettings() {
   const [logs, setLogs] = useState([]);
   useEffect(() => {
     api.get('/settings/audit-logs').then((r) => setLogs(r.data.logs || []));
   }, []);
 
+  const handleExportCSV = () => {
+    if (!logs.length) return;
+    downloadCSV(
+      'audit_activity_logs.csv',
+      logs.map((l, idx) => ({
+        s_no: idx + 1,
+        date_time: formatDateTime(l.created_at),
+        user: l.user_name || '-',
+        action: l.action || '-',
+        entity: formatAuditEntity(l),
+        details: l.details || '-'
+      }))
+    );
+  };
+
+  const handleExportPDF = () => {
+    if (!logs.length) return;
+    downloadPDF({
+      title: 'SK Geo Drill — Audit Activity Logs',
+      subtitle: `Generated: ${formatDateTime(new Date().toISOString())} • Total Entries: ${logs.length}`,
+      columns: ['S.No', 'Date & Time', 'User', 'Action', 'Entity', 'Details'],
+      rows: logs.map((l, idx) => [
+        idx + 1,
+        formatDateTime(l.created_at),
+        l.user_name || '-',
+        l.action || '-',
+        formatAuditEntity(l),
+        l.details || '-'
+      ]),
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 'wrap' },
+        1: { cellWidth: 'wrap' },
+        2: { cellWidth: 'wrap' },
+        3: { cellWidth: 'wrap' },
+        4: { cellWidth: 'wrap' }
+      },
+      filename: 'audit_activity_logs.pdf'
+    });
+  };
+
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-blue-600" /> Audit Activity Logs
-        </h1>
-        <p className="text-xs text-slate-500">Complete accountability trail across logins, stock changes, dispatches & expenses.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-blue-600" /> Audit Activity Logs
+          </h1>
+          <p className="text-xs text-slate-500">Complete accountability trail across logins, stock changes, dispatches &amp; expenses.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!logs.length}
+            onClick={handleExportCSV}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 disabled:opacity-50"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" /> Export CSV
+          </button>
+          <button
+            type="button"
+            disabled={!logs.length}
+            onClick={handleExportPDF}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-300 bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100 disabled:opacity-50"
+          >
+            <FileText className="w-3.5 h-3.5" /> Export PDF
+          </button>
+        </div>
       </div>
+
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
-            <tr>
-              <th className="px-4 py-3">Date</th>
-              <th className="px-4 py-3">User</th>
-              <th className="px-4 py-3">Action</th>
-              <th className="px-4 py-3">Entity</th>
-              <th className="px-4 py-3">Details</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {logs.map((l) => (
-              <tr key={l.id} className="hover:bg-slate-50">
-                <td className="px-4 py-3 text-slate-500">{formatDate(l.created_at)}</td>
-                <td className="px-4 py-3 font-semibold">{l.user_name}</td>
-                <td className="px-4 py-3 font-mono text-blue-700">{l.action}</td>
-                <td className="px-4 py-3">{l.entity_type} #{l.entity_id || '—'}</td>
-                <td className="px-4 py-3 text-slate-600">{l.details}</td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
+              <tr>
+                <th className="px-4 py-3 text-center w-14">S.No</th>
+                <th className="px-4 py-3 whitespace-nowrap">Date &amp; Time</th>
+                <th className="px-4 py-3">User</th>
+                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">Entity</th>
+                <th className="px-4 py-3">Details</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {logs.map((l, idx) => (
+                <tr key={l.id} className="hover:bg-slate-50">
+                  <td className="px-4 py-3 text-center font-semibold text-slate-500">{idx + 1}</td>
+                  <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{formatDateTime(l.created_at)}</td>
+                  <td className="px-4 py-3 font-semibold whitespace-nowrap">{l.user_name}</td>
+                  <td className="px-4 py-3 font-mono text-blue-700 whitespace-nowrap">{l.action}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">{formatAuditEntity(l)}</td>
+                  <td className="px-4 py-3 text-slate-600">{l.details}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );
 }
 
 const EMPTY_COMPANY_FORM = {
-  company_name: 'SK Gro Drill',
+  company_name: 'SK Geo Drill',
   short_name: 'SK',
   tagline: 'Vehicle & Export ERP',
   logo_data: '',
@@ -1077,7 +1250,7 @@ export function CompanySettings() {
         const c = res.data?.company;
         if (c) {
           setForm({
-            company_name: c.company_name || 'SK Gro Drill',
+            company_name: c.company_name || 'SK Geo Drill',
             short_name: c.short_name || 'SK',
             tagline: c.tagline || '',
             logo_data: c.logo_data || '',
@@ -1215,7 +1388,7 @@ export function CompanySettings() {
               )}
               <div className="min-w-0">
                 <div className="font-bold text-white text-sm tracking-wide truncate">
-                  {form.company_name || 'SK Gro Drill'}
+                  {form.company_name || 'SK Geo Drill'}
                 </div>
                 <div className="text-[11px] text-slate-400 truncate">
                   {form.tagline || 'Vehicle & Export ERP'}
@@ -1237,7 +1410,7 @@ export function CompanySettings() {
                 value={form.company_name}
                 onChange={(e) => setForm((f) => ({ ...f, company_name: e.target.value }))}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-                placeholder="e.g. SK Gro Drill"
+                placeholder="e.g. SK Geo Drill"
               />
             </div>
             <div>
@@ -1628,7 +1801,7 @@ export function SmtpSettings() {
               value={form.from_name}
               onChange={(e) => setForm((f) => ({ ...f, from_name: e.target.value }))}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
-              placeholder="e.g. SK Gro Drill ERP"
+              placeholder="e.g. SK Geo Drill ERP"
             />
           </div>
 
@@ -2041,7 +2214,7 @@ export function ThemeSettings() {
                   </div>
                 )}
                 <div className={`text-[11px] font-bold truncate ${previewIsLight ? 'text-slate-900' : 'text-white'}`}>
-                  {company?.company_name || 'SK Gro Drill'}
+                  {company?.company_name || 'SK Geo Drill'}
                 </div>
               </div>
 
@@ -2132,7 +2305,7 @@ const SAMPLE_PREVIEW_VALUES = {
 };
 
 function renderPreviewText(tplStr, companyName) {
-  const vars = { ...SAMPLE_PREVIEW_VALUES, company_name: companyName || 'SK Gro Drill' };
+  const vars = { ...SAMPLE_PREVIEW_VALUES, company_name: companyName || 'SK Geo Drill' };
   return String(tplStr || '').replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, k) => vars[k] || '-');
 }
 
@@ -2503,29 +2676,42 @@ export function NotificationTemplatesSettings() {
                 </div>
               </div>
             ) : (
-              <div className="p-5 bg-slate-100/70">
-                <div className="max-w-xl mx-auto bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
-                  <div
-                    className="px-5 py-4 text-white"
-                    style={{ backgroundColor: company?.sidebar_color || '#0F172A' }}
-                  >
-                    <div className="text-sm font-bold">{company?.company_name || 'SK Gro Drill'}</div>
-                    <div className="text-[11px] opacity-80">{company?.tagline || 'Vehicle & Export ERP'}</div>
+              <div className="p-6 bg-white space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b-2" style={{ borderColor: company?.sidebar_accent_color || '#2563EB' }}>
+                  <div>
+                    <span className="text-sm font-bold text-slate-900">{company?.company_name || 'SK Geo Drill'}</span>
+                    <span className="text-xs text-slate-500 ml-2">— {company?.tagline || 'Vehicle & Export ERP'}</span>
                   </div>
-                  <div className="p-5 space-y-3">
-                    <div className="text-xs text-slate-500">
-                      To: <span className="font-medium text-slate-700">{form.recipient_emails || 'No recipients set yet'}</span>
-                    </div>
-                    <div className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2">
-                      {renderPreviewText(form.subject, company?.company_name)}
-                    </div>
-                    <div className="text-xs text-slate-700 whitespace-pre-line leading-relaxed">
-                      {renderPreviewText(form.body, company?.company_name)}
-                    </div>
+                </div>
+                <div className="text-xs text-slate-500 space-y-1 pb-2 border-b border-slate-100">
+                  <div>
+                    <span className="font-semibold text-slate-700">To: </span>
+                    {[form.notify_admin ? 'Admin & Company Email' : null, form.recipient_emails || null].filter(Boolean).join(', ') || 'No recipients set'}
                   </div>
-                  <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-500">
-                    Automated notification from {company?.company_name || 'SK Gro Drill'} Inventory ERP
+                  <div>
+                    <span className="font-semibold text-slate-700">Subject: </span>
+                    <span className="font-bold text-slate-900">{renderPreviewText(form.subject, company?.company_name)}</span>
                   </div>
+                </div>
+                <div className="text-[13px] text-slate-800 space-y-1 leading-relaxed">
+                  {renderPreviewText(form.body, company?.company_name)
+                    .split('\n')
+                    .map((line, i) => {
+                      if (!line.trim()) return <div key={i} className="h-2" />;
+                      const colonIdx = line.indexOf(':');
+                      if (colonIdx > 0 && colonIdx < 32 && !/^https?:/i.test(line.trim())) {
+                        const label = line.slice(0, colonIdx).trim();
+                        const val = line.slice(colonIdx + 1).trim();
+                        if (val) {
+                          return (
+                            <div key={i}>
+                              <strong className="text-slate-900">{label}:</strong> {val}
+                            </div>
+                          );
+                        }
+                      }
+                      return <div key={i}>{line}</div>;
+                    })}
                 </div>
               </div>
             )}
@@ -2637,6 +2823,419 @@ export function NotificationTemplatesSettings() {
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-700">
               Create Template
             </button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}
+
+const EMPTY_CUSTOM_FIELD_FORM = {
+  label: '',
+  field_type: 'text',
+  options_text: '',
+  is_required: false,
+  show_in_table: true,
+  show_in_export: true,
+  sort_order: 0,
+  is_active: true
+};
+
+export function CustomFieldsSettings() {
+  const [selectedModule, setSelectedModule] = useState(CUSTOM_FIELD_MODULE_OPTIONS[0].key);
+  const [allFields, setAllFields] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [openModal, setOpenModal] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(EMPTY_CUSTOM_FIELD_FORM);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = async () => {
+    try {
+      const res = await api.get('/settings/custom-fields');
+      setAllFields(res.data?.fields || []);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to load custom fields');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const currentModInfo = CUSTOM_FIELD_MODULE_OPTIONS.find((m) => m.key === selectedModule) || CUSTOM_FIELD_MODULE_OPTIONS[0];
+  const moduleFields = allFields.filter((f) => f.module_key === selectedModule);
+
+  const openNewModal = () => {
+    setEditing(null);
+    setForm({ ...EMPTY_CUSTOM_FIELD_FORM, sort_order: moduleFields.length + 1 });
+    setError('');
+    setOpenModal(true);
+  };
+
+  const openEditModal = (fld) => {
+    setEditing(fld);
+    setForm({
+      label: fld.label || '',
+      field_type: fld.field_type || 'text',
+      options_text: fld.options_text || '',
+      is_required: Boolean(fld.is_required),
+      show_in_table: Boolean(fld.show_in_table),
+      show_in_export: Boolean(fld.show_in_export),
+      sort_order: Number(fld.sort_order || 0),
+      is_active: Boolean(fld.is_active)
+    });
+    setError('');
+    setOpenModal(true);
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSaving(true);
+    try {
+      if (editing) {
+        await api.put(`/settings/custom-fields/${editing.id}`, form);
+      } else {
+        await api.post('/settings/custom-fields', {
+          module_key: selectedModule,
+          ...form
+        });
+      }
+      setOpenModal(false);
+      setEditing(null);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save custom field');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleActive = async (fld) => {
+    try {
+      await api.put(`/settings/custom-fields/${fld.id}`, {
+        ...fld,
+        is_active: !fld.is_active
+      });
+      await load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to update status');
+    }
+  };
+
+  const handleDelete = async (fld) => {
+    if (!confirm(`Delete custom field "${fld.label}" from ${currentModInfo.label}?`)) return;
+    try {
+      await api.delete(`/settings/custom-fields/${fld.id}`);
+      await load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete custom field');
+    }
+  };
+
+  return (
+    <div className="space-y-5 max-w-6xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <ListPlus className="w-5 h-5 text-blue-600" /> Custom Fields Settings
+          </h1>
+          <p className="text-xs text-slate-500">
+            Add custom fields to any ERP module. New fields automatically appear in forms, tables, and CSV / PDF exports.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openNewModal}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+        >
+          <Plus className="w-4 h-4" /> Add Custom Field
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 items-start">
+        {/* Left: Module Selector */}
+        <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+          <div className="px-4 py-3 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+            ERP Modules ({CUSTOM_FIELD_MODULE_OPTIONS.length})
+          </div>
+          {CUSTOM_FIELD_MODULE_OPTIONS.map((m) => {
+            const count = allFields.filter((f) => f.module_key === m.key).length;
+            const active = selectedModule === m.key;
+            return (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => setSelectedModule(m.key)}
+                className={`w-full text-left px-4 py-3 flex items-center justify-between gap-2 transition-colors ${
+                  active ? 'bg-blue-50/70 border-l-4 border-l-blue-600 text-blue-900' : 'hover:bg-slate-50 text-slate-700'
+                }`}
+              >
+                <span className="text-xs font-semibold truncate">{m.label}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${count > 0 ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-500'}`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Fields List */}
+        <div className="lg:col-span-3 space-y-4">
+          {/* Existing Built-in Fields Reference */}
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-slate-800">
+                  Existing / Built-in Fields — {currentModInfo.label} ({(currentModInfo.builtInFields || []).length})
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Standard ERP fields already active in {currentModInfo.label}. New custom fields are added alongside these without changing existing fields.
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold uppercase">System Default</span>
+            </div>
+            <div className="p-4 flex flex-wrap gap-2">
+              {(currentModInfo.builtInFields || []).map((bf) => (
+                <div key={bf.key} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px]">
+                  <span className="font-semibold text-slate-800">
+                    {bf.label}{bf.required ? <span className="text-rose-600 ml-0.5">*</span> : ''}
+                  </span>
+                  <span className="text-slate-400">•</span>
+                  <span className="uppercase text-[10px] font-medium text-slate-500">{bf.type}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-sm font-bold text-slate-900">Custom Fields — {currentModInfo.label}</div>
+                <div className="text-xs text-slate-500">{currentModInfo.description}</div>
+              </div>
+              <button
+                type="button"
+                onClick={openNewModal}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add to {currentModInfo.label}
+              </button>
+            </div>
+
+          {loading ? (
+            <div className="p-8 text-center text-xs text-slate-500">Loading custom fields...</div>
+          ) : moduleFields.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <div className="text-xs font-semibold text-slate-700">No custom fields configured for {currentModInfo.label} yet.</div>
+              <p className="text-[11px] text-slate-500">Click &quot;+ Add Custom Field&quot; to add extra fields like Date, Number, Dropdown, or Text.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 uppercase text-[11px]">
+                  <tr>
+                    <th className="px-4 py-3 text-center">Order</th>
+                    <th className="px-4 py-3">Field Label</th>
+                    <th className="px-4 py-3">Key</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">Options / Rules</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {moduleFields.map((fld) => (
+                    <tr key={fld.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 text-center text-slate-500 font-semibold">{fld.sort_order}</td>
+                      <td className="px-4 py-3 font-semibold text-slate-900">
+                        {fld.label}
+                        {Boolean(fld.is_required) && <span className="ml-1 text-rose-600">*</span>}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-blue-700">{fld.field_key}</td>
+                      <td className="px-4 py-3 capitalize">{fld.field_type}</td>
+                      <td className="px-4 py-3 text-[11px] text-slate-600 space-y-0.5">
+                        {fld.options_text && <div className="truncate max-w-[180px]">Opts: {fld.options_text}</div>}
+                        <div className="flex flex-wrap gap-1">
+                          {Boolean(fld.is_required) && <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700">Required</span>}
+                          {Boolean(fld.show_in_table) && <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">In Table</span>}
+                          {Boolean(fld.show_in_export) && <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">In Export</span>}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${fld.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                          {fld.is_active ? 'Active' : 'Disabled'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(fld)}
+                            title="Edit Field"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50 text-blue-700 text-[11px] font-semibold hover:bg-blue-100"
+                          >
+                            <Edit2 className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleActive(fld)}
+                            className="px-2 py-1 border border-slate-300 rounded-md text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            {fld.is_active ? 'Disable' : 'Enable'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(fld)}
+                            title="Delete Field"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold hover:bg-rose-100"
+                          >
+                            <Trash2 className="w-3 h-3" /> Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          </div>
+        </div>
+      </div>
+
+      <Modal
+        open={openModal}
+        onClose={() => setOpenModal(false)}
+        title={editing ? `Edit Custom Field — ${editing.label}` : `Add Custom Field to ${currentModInfo.label}`}
+      >
+        <form onSubmit={handleSave} className="space-y-3">
+          {error && (
+            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+              {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Field Label *</label>
+              <input
+                required
+                type="text"
+                value={form.label}
+                onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))}
+                placeholder="e.g. Driver Phone, Insurance Expiry"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Field Type *</label>
+              <select
+                value={form.field_type}
+                onChange={(e) => setForm((f) => ({ ...f, field_type: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+              >
+                {CUSTOM_FIELD_TYPE_OPTIONS.map((t) => (
+                  <option key={t.value} value={t.value}>{t.label}</option>
+                ))}
+              </select>
+            </div>
+
+            {form.field_type === 'select' && (
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Dropdown Options * (comma-separated)
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={form.options_text}
+                  onChange={(e) => setForm((f) => ({ ...f, options_text: e.target.value }))}
+                  placeholder="e.g. Option A, Option B, Option C"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Display Order</label>
+              <input
+                type="number"
+                value={form.sort_order}
+                onChange={(e) => setForm((f) => ({ ...f, sort_order: Number(e.target.value || 0) }))}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.is_required}
+                onChange={(e) => setForm((f) => ({ ...f, is_required: e.target.checked }))}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              <span>Required *</span>
+            </label>
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.show_in_table}
+                onChange={(e) => setForm((f) => ({ ...f, show_in_table: e.target.checked }))}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              <span>Show in Table</span>
+            </label>
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.show_in_export}
+                onChange={(e) => setForm((f) => ({ ...f, show_in_export: e.target.checked }))}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              <span>Show in Export</span>
+            </label>
+            <label className="flex items-center gap-2 p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.is_active}
+                onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              <span>Active</span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div>
+              {editing && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await handleDelete(editing);
+                    setOpenModal(false);
+                    setEditing(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold border border-rose-200 bg-rose-50 text-rose-700 rounded-lg hover:bg-rose-100"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete Field
+                </button>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOpenModal(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">
+                Cancel
+              </button>
+              <button type="submit" disabled={saving} className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50">
+                {saving ? 'Saving...' : (editing ? 'Update Field' : 'Add Custom Field')}
+              </button>
+            </div>
           </div>
         </form>
       </Modal>

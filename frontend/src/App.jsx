@@ -22,6 +22,7 @@ import {
   ThemeSettings,
   SmtpSettings,
   NotificationTemplatesSettings,
+  CustomFieldsSettings,
   LocationsSettings,
   UsersRolesSettings,
   RulesSettings,
@@ -110,6 +111,7 @@ export default function App() {
             <Route path="settings/locations" element={<ProtectedRoute moduleKey="mod:settings_locations"><LocationsSettings /></ProtectedRoute>} />
             <Route path="settings/users" element={<ProtectedRoute moduleKey="mod:settings_users"><UsersRolesSettings /></ProtectedRoute>} />
             <Route path="settings/rules" element={<ProtectedRoute moduleKey="mod:settings_rules"><RulesSettings /></ProtectedRoute>} />
+            <Route path="settings/custom-fields" element={<ProtectedRoute moduleKey="mod:settings_custom_fields"><CustomFieldsSettings /></ProtectedRoute>} />
             <Route path="settings/smtp" element={<ProtectedRoute moduleKey="mod:settings_smtp"><SmtpSettings /></ProtectedRoute>} />
             <Route path="settings/notifications" element={<ProtectedRoute moduleKey="mod:settings_notifications"><NotificationTemplatesSettings /></ProtectedRoute>} />
             <Route path="settings/expense-categories" element={<ProtectedRoute moduleKey="mod:settings_expense_categories"><ExpenseCategoriesSettings /></ProtectedRoute>} />

@@ -4,6 +4,7 @@ const { authenticate, requireRoles, requirePermission, isWarehouseScoped } = req
 const { generateNextCode, getSetting } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
 const { notifyExpenseRecorded } = require('../utils/mailer');
+const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
 
 const router = express.Router();
 
@@ -175,7 +176,7 @@ router.delete('/scopes/:id', authenticate, requireRoles('owner', 'india_manager'
 router.get('/categories', authenticate, async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM expense_categories ORDER BY expense_scope, name');
-    res.json({ categories: rows });
+    res.json({ categories: attachCustomFields(rows) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load expense categories', error: err.message });
   }
@@ -183,21 +184,49 @@ router.get('/categories', authenticate, async (req, res) => {
 
 router.post('/categories', authenticate, requirePermission('mod:settings_expense_categories', 'owner'), async (req, res) => {
   try {
-    const { code, name, expense_scope } = req.body;
+    const { code, name, expense_scope, custom_fields } = req.body;
     if (!code || !name) {
       return res.status(400).json({ message: 'Code and name are required' });
     }
+    const cfJson = await prepareCustomFields('expense_categories', custom_fields);
     const cleanCode = code.trim().toUpperCase();
     const [result] = await pool.query(
-      'INSERT INTO expense_categories (code, name, expense_scope) VALUES (?, ?, ?)',
-      [cleanCode, name.trim(), expense_scope || 'export']
+      'INSERT INTO expense_categories (code, name, expense_scope, custom_fields) VALUES (?, ?, ?, ?)',
+      [cleanCode, name.trim(), expense_scope || 'export', cfJson]
     );
     res.status(201).json({ id: result.insertId, message: 'Expense category created' });
   } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ message: err.message });
+    }
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: `Category code "${String(req.body.code || '').trim().toUpperCase()}" already exists. Please use a different code.` });
     }
     res.status(500).json({ message: 'Failed to create category', error: err.message });
+  }
+});
+
+router.put('/categories/:id', authenticate, requirePermission('mod:settings_expense_categories', 'owner'), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await pool.query('SELECT * FROM expense_categories WHERE id = ?', [id]);
+    if (!existing.length) {
+      return res.status(404).json({ message: 'Expense category not found' });
+    }
+    const { name, expense_scope, custom_fields } = req.body;
+    const cfJson = custom_fields !== undefined
+      ? await prepareCustomFields('expense_categories', custom_fields, existing[0].custom_fields)
+      : existing[0].custom_fields;
+    await pool.query(
+      'UPDATE expense_categories SET name = ?, expense_scope = ?, custom_fields = ? WHERE id = ?',
+      [name ? name.trim() : existing[0].name, expense_scope || existing[0].expense_scope, cfJson, id]
+    );
+    res.json({ message: 'Expense category updated' });
+  } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ message: err.message });
+    }
+    res.status(500).json({ message: 'Failed to update category', error: err.message });
   }
 });
 
@@ -264,7 +293,7 @@ router.get('/', authenticate, async (req, res) => {
       ORDER BY e.expense_date DESC, e.id DESC
     `, params);
 
-    res.json({ expenses: rows });
+    res.json({ expenses: attachCustomFields(rows) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load expenses', error: err.message });
   }
@@ -275,7 +304,7 @@ router.post('/', authenticate, requirePermission(['mod:expenses_purchase', 'mod:
     const {
       category_id, location_id, po_id, transfer_id,
       expense_date, amount, currency, exchange_rate_to_inr,
-      vendor_or_payee, invoice_ref, entry_scope, notes
+      vendor_or_payee, invoice_ref, entry_scope, notes, custom_fields
     } = req.body;
 
     const locId = isWarehouseScoped(req.user) ? req.user.location_id : Number(location_id);
@@ -283,14 +312,15 @@ router.post('/', authenticate, requirePermission(['mod:expenses_purchase', 'mod:
       return res.status(400).json({ message: 'Category, location, and amount are required' });
     }
 
+    const cfJson = await prepareCustomFields('expenses', custom_fields);
     const prefix = await getSetting('expense_prefix', 'EXP-2026-');
     const expNumber = await generateNextCode('expenses', 'expense_number', prefix);
     const rate = Number(exchange_rate_to_inr || 1);
     const amountInr = Number(amount) * rate;
 
     const [result] = await pool.query(
-      `INSERT INTO expenses (expense_number, category_id, location_id, po_id, transfer_id, expense_date, amount, currency, exchange_rate_to_inr, amount_inr, vendor_or_payee, invoice_ref, entry_scope, notes, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO expenses (expense_number, category_id, location_id, po_id, transfer_id, expense_date, amount, currency, exchange_rate_to_inr, amount_inr, vendor_or_payee, invoice_ref, entry_scope, notes, custom_fields, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         expNumber,
         Number(category_id),
@@ -306,6 +336,7 @@ router.post('/', authenticate, requirePermission(['mod:expenses_purchase', 'mod:
         invoice_ref || null,
         entry_scope || null,
         notes || null,
+        cfJson,
         req.user.id
       ]
     );
@@ -314,6 +345,7 @@ router.post('/', authenticate, requirePermission(['mod:expenses_purchase', 'mod:
     notifyExpenseRecorded(result.insertId, req.user.name);
     res.status(201).json({ id: result.insertId, expense_number: expNumber, message: 'Expense recorded' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to create expense', error: err.message });
   }
 });
@@ -325,12 +357,21 @@ router.put('/:id', authenticate, requirePermission(['mod:expenses_purchase', 'mo
     const {
       category_id, location_id, po_id, transfer_id,
       expense_date, amount, currency, exchange_rate_to_inr,
-      vendor_or_payee, invoice_ref, notes
+      vendor_or_payee, invoice_ref, notes, custom_fields
     } = req.body;
 
     const targetLocId = scopedLocId || Number(location_id);
     if (!category_id || !targetLocId || !amount) {
       return res.status(400).json({ message: 'Category, location, and amount are required' });
+    }
+
+    let cfClause = '';
+    const extraParams = [];
+    if (custom_fields !== undefined) {
+      const [existing] = await pool.query('SELECT custom_fields FROM expenses WHERE id = ?', [id]);
+      const cfJson = await prepareCustomFields('expenses', custom_fields, existing[0]?.custom_fields);
+      cfClause = ', custom_fields = ?';
+      extraParams.push(cfJson);
     }
 
     const rate = Number(exchange_rate_to_inr || 1);
@@ -340,7 +381,7 @@ router.put('/:id', authenticate, requirePermission(['mod:expenses_purchase', 'mo
       `UPDATE expenses
        SET category_id = ?, location_id = ?, po_id = ?, transfer_id = ?, expense_date = ?,
            amount = ?, currency = ?, exchange_rate_to_inr = ?, amount_inr = ?,
-           vendor_or_payee = ?, invoice_ref = ?, notes = ?
+           vendor_or_payee = ?, invoice_ref = ?, notes = ?${cfClause}
        WHERE id = ?${scopedLocId ? ' AND location_id = ?' : ''}`,
       [
         Number(category_id),
@@ -355,6 +396,7 @@ router.put('/:id', authenticate, requirePermission(['mod:expenses_purchase', 'mo
         vendor_or_payee || null,
         invoice_ref || null,
         notes || null,
+        ...extraParams,
         id,
         ...(scopedLocId ? [scopedLocId] : [])
       ]
@@ -365,6 +407,7 @@ router.put('/:id', authenticate, requirePermission(['mod:expenses_purchase', 'mo
     await recordAudit(req.user, 'EXPENSE_UPDATED', 'expense', id, `Updated amount to ${amountInr} INR`);
     res.json({ message: 'Expense updated' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to update expense', error: err.message });
   }
 });

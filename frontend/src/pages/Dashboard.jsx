@@ -76,7 +76,7 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900">
-              {isWarehouseManager ? `${user?.location_name} Dashboard` : `${company?.company_name || 'SK Gro Drill'} — Global Operations Dashboard`}
+              {isWarehouseManager ? `${user?.location_name} Dashboard` : `${company?.company_name || 'SK Geo Drill'} — Global Operations Dashboard`}
             </h1>
             <p className="text-xs text-slate-500">
               {isWarehouseManager

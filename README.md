@@ -1,4 +1,4 @@
-# SK Gro Drill — Vehicle & Parts Export Inventory Management
+# SK Geo Drill — Vehicle & Parts Export Inventory Management
 
 Full-stack Inventory, Export, Mining Dispatch, Warehouse Transfer & Expense Management System built with **React (Vite + Tailwind CSS)**, **Node.js (Express)**, and **MySQL**.
 

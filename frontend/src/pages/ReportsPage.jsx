@@ -53,12 +53,21 @@ export default function ReportsPage({ type }) {
       const totSum = rows.reduce((s, r) => s + Number(r.total_amount || 0), 0);
       const recSum = rows.reduce((s, r) => s + Number(r.received_amount || 0), 0);
       const pendSum = rows.reduce((s, r) => s + Number(r.pending_amount || 0), 0);
+      const baseProcKeys = new Set([
+        'po_number', 'status', 'supplier_name', 'destination_name', 'order_date', 'expected_date',
+        'received_date', 'ordered_qty', 'received_qty', 'pending_qty', 'currency',
+        'subtotal_amount', 'gst_percent', 'gst_amount', 'total_amount', 'received_amount', 'pending_amount'
+      ]);
+      const extraProcKeys = columns.filter((c) => !baseProcKeys.has(c));
 
       downloadPDF({
-        title: `SK Gro Drill - ${cfg.title}`,
+        title: `SK Geo Drill - ${cfg.title}`,
         subtitle: `Generated on ${new Date().toLocaleString('en-IN')} | Total Records: ${rows.length}`,
         summary: `Subtotal: INR ${fmtNum(subSum)}  |  GST: INR ${fmtNum(gstSum)}  |  Total: INR ${fmtNum(totSum)}  |  Received: INR ${fmtNum(recSum)}  |  Pending: INR ${fmtNum(pendSum)}`,
-        columns: ['S.No', 'PO Number', 'Status', 'Supplier', 'Destination', 'Order Date', 'ETA', 'Received Date', 'Ord', 'Rec', 'Pend', 'Curr', 'Subtotal', 'GST %', 'GST Amt', 'Total Amt', 'Received Amt', 'Pending Amt'],
+        columns: [
+          'S.No', 'PO Number', 'Status', 'Supplier', 'Destination', 'Order Date', 'ETA', 'Received Date', 'Ord', 'Rec', 'Pend', 'Curr', 'Subtotal', 'GST %', 'GST Amt', 'Total Amt', 'Received Amt', 'Pending Amt',
+          ...extraProcKeys.map((k) => k.replace(/^cf_/, '').replace(/_/g, ' ').toUpperCase())
+        ],
         rows: rows.map((r, i) => [
           i + 1,
           r.po_number || '-',
@@ -77,7 +86,8 @@ export default function ReportsPage({ type }) {
           fmtNum(r.gst_amount),
           fmtNum(r.total_amount),
           fmtNum(r.received_amount),
-          fmtNum(r.pending_amount)
+          fmtNum(r.pending_amount),
+          ...extraProcKeys.map((k) => (r[k] === null || r[k] === undefined || r[k] === '' ? '-' : String(r[k])))
         ]),
         columnStyles: {
           0: { halign: 'center', cellWidth: 'wrap' },
@@ -103,7 +113,7 @@ export default function ReportsPage({ type }) {
     }
 
     downloadPDF({
-      title: `SK Gro Drill - ${cfg.title}`,
+      title: `SK Geo Drill - ${cfg.title}`,
       subtitle: `Generated on ${new Date().toLocaleString('en-IN')} | Total Records: ${rows.length}`,
       columns: ['S.No', ...columns.map((c) => c.replace(/_/g, ' ').toUpperCase())],
       rows: rows.map((r, i) => [

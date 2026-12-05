@@ -5,9 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
 import { formatINR } from '../utils/format';
+import { useCustomFields, CustomFieldInputs, formatCustomFieldValue } from '../components/CustomFields';
 
 export default function InventoryStock() {
   const { isWarehouseManager, user, refreshBadges } = useAuth();
+  const { fields: customFields, tableFields } = useCustomFields('inventory_stock');
   const [stock, setStock] = useState([]);
   const [locations, setLocations] = useState([]);
   const [products, setProducts] = useState([]);
@@ -16,7 +18,7 @@ export default function InventoryStock() {
   const [filters, setFilters] = useState({ location_id: '', category: '', vehicle_model: '', sku: '', product_name: '', low_stock_only: false, no_stock_only: false });
   const [loading, setLoading] = useState(true);
   const [adjustRow, setAdjustRow] = useState(null);
-  const [adjustForm, setAdjustForm] = useState({ qty_delta: 0, min_stock_level: '', remarks: '' });
+  const [adjustForm, setAdjustForm] = useState({ qty_delta: 0, min_stock_level: '', remarks: '', custom_fields: {} });
   const [openAddStock, setOpenAddStock] = useState(false);
   const [openingForm, setOpeningForm] = useState({
     location_id: '',
@@ -24,7 +26,8 @@ export default function InventoryStock() {
     qty_delta: 1,
     min_stock_level: '',
     serials_text: '',
-    remarks: 'Opening stock on hand'
+    remarks: 'Opening stock on hand',
+    custom_fields: {}
   });
 
   const load = async () => {
@@ -64,7 +67,8 @@ export default function InventoryStock() {
         product_id: adjustRow.product_id,
         qty_delta: Number(adjustForm.qty_delta || 0),
         min_stock_level: adjustForm.min_stock_level,
-        remarks: adjustForm.remarks
+        remarks: adjustForm.remarks,
+        custom_fields: adjustForm.custom_fields
       });
       setAdjustRow(null);
       load();
@@ -93,7 +97,8 @@ export default function InventoryStock() {
               qty_delta: 1,
               min_stock_level: '',
               serials_text: '',
-              remarks: 'Opening stock on hand'
+              remarks: 'Opening stock on hand',
+              custom_fields: {}
             });
             setOpenAddStock(true);
           }}
@@ -188,14 +193,17 @@ export default function InventoryStock() {
                 <th className="px-4 py-3 text-center">Damaged</th>
                 <th className="px-4 py-3 text-center">Min Level</th>
                 <th className="px-4 py-3 text-right">Stock Value</th>
+                {tableFields.map((f) => (
+                  <th key={f.id} className="px-4 py-3">{f.label}</th>
+                ))}
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={12} className="p-8 text-center text-slate-500">Loading stock...</td></tr>
+                <tr><td colSpan={12 + tableFields.length} className="p-8 text-center text-slate-500">Loading stock...</td></tr>
               ) : stock.length === 0 ? (
-                <tr><td colSpan={12} className="p-8 text-center text-slate-500">No inventory matching filters.</td></tr>
+                <tr><td colSpan={12 + tableFields.length} className="p-8 text-center text-slate-500">No inventory matching filters.</td></tr>
               ) : (
                 stock.map((row, idx) => {
                   const isLow = Number(row.available_qty) < Number(row.min_stock_level);
@@ -214,12 +222,20 @@ export default function InventoryStock() {
                       <td className="px-4 py-3 text-center text-rose-500">{row.damaged_qty}</td>
                       <td className="px-4 py-3 text-center text-slate-600">{row.min_stock_level}</td>
                       <td className="px-4 py-3 text-right font-medium">{formatINR(row.available_qty * row.unit_cost)}</td>
+                      {tableFields.map((f) => (
+                        <td key={f.id} className="px-4 py-3 text-slate-600">{formatCustomFieldValue(f, row.custom_fields)}</td>
+                      ))}
                       <td className="px-4 py-3 text-right">
                         <button
                           type="button"
                           onClick={() => {
                             setAdjustRow(row);
-                            setAdjustForm({ qty_delta: 0, min_stock_level: row.min_stock_level, remarks: '' });
+                            setAdjustForm({
+                              qty_delta: 0,
+                              min_stock_level: row.min_stock_level,
+                              remarks: '',
+                              custom_fields: row.custom_fields || {}
+                            });
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 text-slate-700 hover:bg-slate-100 text-[11px] font-medium"
                         >
@@ -273,6 +289,11 @@ export default function InventoryStock() {
                 placeholder="Reason for adjustment"
               />
             </div>
+            <CustomFieldInputs
+              fields={customFields}
+              values={adjustForm.custom_fields}
+              onChange={(cf) => setAdjustForm((prev) => ({ ...prev, custom_fields: cf }))}
+            />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setAdjustRow(null)} className="px-4 py-2 text-xs font-semibold text-slate-600 border rounded-lg">Cancel</button>
               <button type="submit" className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg">Save Update</button>
@@ -296,7 +317,8 @@ export default function InventoryStock() {
                 qty_delta: Number(openingForm.qty_delta),
                 min_stock_level: openingForm.min_stock_level,
                 serial_numbers: serials,
-                remarks: openingForm.remarks || 'Opening stock on hand'
+                remarks: openingForm.remarks || 'Opening stock on hand',
+                custom_fields: openingForm.custom_fields
               });
               setOpenAddStock(false);
               load();
@@ -389,6 +411,11 @@ export default function InventoryStock() {
               />
             </div>
           </div>
+          <CustomFieldInputs
+            fields={customFields}
+            values={openingForm.custom_fields}
+            onChange={(cf) => setOpeningForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setOpenAddStock(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Add to Stock</button>

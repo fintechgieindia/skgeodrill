@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Ship, Pickaxe, ArrowLeftRight, Clock, Plus, CheckCircle2, Trash2, Truck } from 'lucide-react';
+import { Ship, Pickaxe, ArrowLeftRight, Clock, Plus, CheckCircle2, Trash2, Truck, Edit2 } from 'lucide-react';
 import api from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
 import { QuickLocationModal, QuickProductModal, TransportModeSelect } from '../components/QuickAddModals';
 import { formatDate, formatDateTime, formatINR } from '../utils/format';
+import { useCustomFields, CustomFieldInputs, CustomFieldBadges } from '../components/CustomFields';
 
 const VIEW_META = {
   india_to_warehouse: {
@@ -39,6 +40,7 @@ export default function TransfersPage({ mode }) {
   const meta = VIEW_META[mode] || VIEW_META.in_transit;
   const Icon = meta.icon;
   const { user, isWarehouseManager, isOwner, isIndiaManager, refreshBadges } = useAuth();
+  const { fields: customFields, tableFields } = useCustomFields('transfers');
   const routeState = useLocation().state;
 
   const [transfers, setTransfers] = useState([]);
@@ -51,6 +53,15 @@ export default function TransfersPage({ mode }) {
   const [quickProdOpen, setQuickProdOpen] = useState(false);
   const [receiveTransfer, setReceiveTransfer] = useState(null);
   const [receiveItems, setReceiveItems] = useState([]);
+  const [editTransfer, setEditTransfer] = useState(null);
+  const [editTransferForm, setEditTransferForm] = useState({
+    expected_arrival_date: '',
+    transport_mode: 'sea',
+    tracking_number: '',
+    container_or_awb: '',
+    notes: '',
+    custom_fields: {}
+  });
 
   const [form, setForm] = useState({
     from_location_id: '',
@@ -62,6 +73,7 @@ export default function TransfersPage({ mode }) {
     request_id: '',
     target_vehicle_key: '',
     notes: '',
+    custom_fields: {},
     items: [{ product_id: '', sent_qty: 1 }]
   });
 
@@ -210,6 +222,7 @@ export default function TransfersPage({ mode }) {
       request_id: '',
       target_vehicle_key: '',
       notes: '',
+      custom_fields: {},
       items: [{ product_id: '', sent_qty: 1 }]
     });
     setOpenCreate(true);
@@ -277,6 +290,29 @@ export default function TransfersPage({ mode }) {
       load();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to confirm receipt');
+    }
+  };
+
+  const openEditTransferModal = (tr) => {
+    setEditTransfer(tr);
+    setEditTransferForm({
+      expected_arrival_date: tr.expected_arrival_date ? String(tr.expected_arrival_date).slice(0, 10) : '',
+      transport_mode: tr.transport_mode || 'sea',
+      tracking_number: tr.tracking_number || '',
+      container_or_awb: tr.container_or_awb || '',
+      notes: tr.notes || '',
+      custom_fields: tr.custom_fields || {}
+    });
+  };
+
+  const handleSaveEditTransfer = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put(`/transfers/${editTransfer.id}`, editTransferForm);
+      setEditTransfer(null);
+      load();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to update shipment');
     }
   };
 
@@ -350,6 +386,7 @@ export default function TransfersPage({ mode }) {
                     {tr.tracking_number && ` • Tracking: ${tr.tracking_number}`}
                   </div>
                   {tr.notes && <div className="text-[11px] text-slate-500 mt-1">{tr.notes}</div>}
+                  <CustomFieldBadges fields={tableFields} values={tr.custom_fields} />
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -405,6 +442,17 @@ export default function TransfersPage({ mode }) {
                       className="px-2.5 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100"
                     >
                       Cancel
+                    </button>
+                  )}
+
+                  {tr.status !== 'cancelled' && (!isWarehouseManager || Number(tr.from_location_id) === Number(user?.location_id)) && (
+                    <button
+                      type="button"
+                      onClick={() => openEditTransferModal(tr)}
+                      title="Edit Shipment Details & Custom Fields"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" /> Edit
                     </button>
                   )}
 
@@ -714,6 +762,12 @@ export default function TransfersPage({ mode }) {
             />
           </div>
 
+          <CustomFieldInputs
+            fields={customFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
+
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setOpenCreate(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Dispatch Shipment</button>
@@ -768,6 +822,63 @@ export default function TransfersPage({ mode }) {
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setReceiveTransfer(null)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg">Confirm & Add to Stock</button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Shipment Details & Custom Fields Modal */}
+      <Modal open={!!editTransfer} onClose={() => setEditTransfer(null)} title={`Edit Shipment — ${editTransfer?.transfer_number || ''}`}>
+        <form onSubmit={handleSaveEditTransfer} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <TransportModeSelect
+              value={editTransferForm.transport_mode}
+              onChange={(val) => setEditTransferForm((f) => ({ ...f, transport_mode: val }))}
+            />
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Expected Arrival</label>
+              <input
+                type="date"
+                value={editTransferForm.expected_arrival_date}
+                onChange={(e) => setEditTransferForm((f) => ({ ...f, expected_arrival_date: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tracking / BL / AWB No</label>
+              <input
+                type="text"
+                value={editTransferForm.tracking_number}
+                onChange={(e) => setEditTransferForm((f) => ({ ...f, tracking_number: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Container / Reference</label>
+              <input
+                type="text"
+                value={editTransferForm.container_or_awb}
+                onChange={(e) => setEditTransferForm((f) => ({ ...f, container_or_awb: e.target.value }))}
+                className="w-full px-3 py-2 text-sm border rounded-lg"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Notes</label>
+            <input
+              type="text"
+              value={editTransferForm.notes}
+              onChange={(e) => setEditTransferForm((f) => ({ ...f, notes: e.target.value }))}
+              className="w-full px-3 py-2 text-sm border rounded-lg"
+            />
+          </div>
+          <CustomFieldInputs
+            fields={customFields}
+            values={editTransferForm.custom_fields}
+            onChange={(cf) => setEditTransferForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setEditTransfer(null)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+            <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Update Shipment</button>
           </div>
         </form>
       </Modal>

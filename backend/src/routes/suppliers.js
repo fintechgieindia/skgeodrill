@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const { authenticate, requirePermission } = require('../middleware/auth');
 const { recordAudit } = require('../middleware/audit');
 const { buildPartialUpdate } = require('../utils/helpers');
+const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
 
 const router = express.Router();
 
@@ -14,7 +15,7 @@ router.get('/', authenticate, requirePermission(['mod:suppliers', 'mod:purchase_
       FROM suppliers s
       ORDER BY s.name
     `);
-    res.json({ suppliers: rows });
+    res.json({ suppliers: attachCustomFields(rows) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load suppliers', error: err.message });
   }
@@ -22,18 +23,20 @@ router.get('/', authenticate, requirePermission(['mod:suppliers', 'mod:purchase_
 
 router.post('/', authenticate, requirePermission('mod:suppliers', 'owner', 'india_manager'), async (req, res) => {
   try {
-    const { code, name, contact_person, email, phone, country, city, address, currency, lead_time_days } = req.body;
+    const { code, name, contact_person, email, phone, country, city, address, currency, lead_time_days, custom_fields } = req.body;
     if (!code || !name) {
       return res.status(400).json({ message: 'Supplier code and name are required' });
     }
+    const cfJson = await prepareCustomFields('suppliers', custom_fields);
     const [result] = await pool.query(
-      `INSERT INTO suppliers (code, name, contact_person, email, phone, country, city, address, currency, lead_time_days)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [code.trim().toUpperCase(), name.trim(), contact_person || null, email || null, phone || null, country || 'India', city || null, address || null, currency || 'INR', Number(lead_time_days || 14)]
+      `INSERT INTO suppliers (code, name, contact_person, email, phone, country, city, address, currency, lead_time_days, custom_fields)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [code.trim().toUpperCase(), name.trim(), contact_person || null, email || null, phone || null, country || 'India', city || null, address || null, currency || 'INR', Number(lead_time_days || 14), cfJson]
     );
     await recordAudit(req.user, 'SUPPLIER_CREATED', 'supplier', result.insertId, name);
     res.status(201).json({ id: result.insertId, message: 'Supplier added' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: `Supplier code "${req.body.code}" already exists.` });
     }
@@ -43,6 +46,7 @@ router.post('/', authenticate, requirePermission('mod:suppliers', 'owner', 'indi
 
 router.put('/:id', authenticate, requirePermission('mod:suppliers', 'owner', 'india_manager'), async (req, res) => {
   try {
+    const id = Number(req.params.id);
     const { clauses, values } = buildPartialUpdate(req.body, {
       name: 'string',
       contact_person: 'nullable',
@@ -55,13 +59,20 @@ router.put('/:id', authenticate, requirePermission('mod:suppliers', 'owner', 'in
       lead_time_days: 'number',
       is_active: 'bool'
     });
+    if (req.body.custom_fields !== undefined) {
+      const [existing] = await pool.query('SELECT custom_fields FROM suppliers WHERE id = ?', [id]);
+      const cfJson = await prepareCustomFields('suppliers', req.body.custom_fields, existing[0]?.custom_fields);
+      clauses.push('`custom_fields` = ?');
+      values.push(cfJson);
+    }
     if (!clauses.length) {
       return res.status(400).json({ message: 'No fields provided to update' });
     }
-    values.push(Number(req.params.id));
+    values.push(id);
     await pool.query(`UPDATE suppliers SET ${clauses.join(', ')} WHERE id = ?`, values);
     res.json({ message: 'Supplier updated' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to update supplier', error: err.message });
   }
 });

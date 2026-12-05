@@ -5,20 +5,22 @@ import { useAuth } from '../context/AuthContext';
 import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
 import { QuickProductModal, QuickLocationModal } from '../components/QuickAddModals';
+import { useCustomFields, CustomFieldInputs, formatCustomFieldValue } from '../components/CustomFields';
 
 export default function VehicleTracker() {
   const { isWarehouseManager, isOwner } = useAuth();
+  const { fields: customFields, tableFields } = useCustomFields('vehicle_units');
   const [vehicles, setVehicles] = useState([]);
   const [products, setProducts] = useState([]);
   const [locations, setLocations] = useState([]);
   const [filters, setFilters] = useState({ location_id: '', status: '', search: '' });
   const [openAdd, setOpenAdd] = useState(false);
   const [editingUnit, setEditingUnit] = useState(null);
-  const [editForm, setEditForm] = useState({ chassis_no: '', engine_no: '', serial_no: '', notes: '' });
+  const [editForm, setEditForm] = useState({ chassis_no: '', engine_no: '', serial_no: '', notes: '', custom_fields: {} });
   const [quickProdOpen, setQuickProdOpen] = useState(false);
   const [quickLocOpen, setQuickLocOpen] = useState(false);
   const [form, setForm] = useState({
-    product_id: '', chassis_no: '', engine_no: '', serial_no: '', current_location_id: '', status: 'in_stock', notes: ''
+    product_id: '', chassis_no: '', engine_no: '', serial_no: '', current_location_id: '', status: 'in_stock', notes: '', custom_fields: {}
   });
 
   const load = async () => {
@@ -41,7 +43,7 @@ export default function VehicleTracker() {
     try {
       await api.post('/inventory/vehicles', form);
       setOpenAdd(false);
-      setForm({ product_id: '', chassis_no: '', engine_no: '', serial_no: '', current_location_id: '', status: 'in_stock', notes: '' });
+      setForm({ product_id: '', chassis_no: '', engine_no: '', serial_no: '', current_location_id: '', status: 'in_stock', notes: '', custom_fields: {} });
       load();
     } catch (err) {
       alert(err.response?.data?.message || 'Failed to register vehicle unit');
@@ -63,7 +65,8 @@ export default function VehicleTracker() {
       chassis_no: v.chassis_no || '',
       engine_no: v.engine_no || '',
       serial_no: v.serial_no || '',
-      notes: v.notes || ''
+      notes: v.notes || '',
+      custom_fields: v.custom_fields || {}
     });
   };
 
@@ -145,13 +148,16 @@ export default function VehicleTracker() {
                 <th className="px-4 py-3">Engine / Serial</th>
                 <th className="px-4 py-3">Current Location</th>
                 <th className="px-4 py-3">Status</th>
+                {tableFields.map((f) => (
+                  <th key={f.id} className="px-4 py-3">{f.label}</th>
+                ))}
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {vehicles.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-500">No vehicle units found.</td>
+                  <td colSpan={7 + tableFields.length} className="p-8 text-center text-slate-500">No vehicle units found.</td>
                 </tr>
               ) : vehicles.map((v, idx) => (
                 <tr key={v.id} className="hover:bg-slate-50">
@@ -167,6 +173,9 @@ export default function VehicleTracker() {
                   </td>
                   <td className="px-4 py-3 font-medium">{v.location_name}</td>
                   <td className="px-4 py-3"><StatusBadge status={v.status} /></td>
+                  {tableFields.map((f) => (
+                    <td key={f.id} className="px-4 py-3 text-slate-600">{formatCustomFieldValue(f, v.custom_fields)}</td>
+                  ))}
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-2">
                       <button
@@ -258,6 +267,11 @@ export default function VehicleTracker() {
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </div>
+            <CustomFieldInputs
+              fields={customFields}
+              values={editForm.custom_fields}
+              onChange={(cf) => setEditForm((prev) => ({ ...prev, custom_fields: cf }))}
+            />
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setEditingUnit(null)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
               <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Save Changes</button>
@@ -322,6 +336,11 @@ export default function VehicleTracker() {
               />
             </div>
           </div>
+          <CustomFieldInputs
+            fields={customFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setOpenAdd(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Save Vehicle</button>

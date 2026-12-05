@@ -4,6 +4,7 @@ const { authenticate, requireRoles, requirePermission, isWarehouseScoped } = req
 const { ensureStockRow, logStockMovement, generateNextVehicleUnits } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
 const { notifyStockAdjusted } = require('../utils/mailer');
+const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
 
 const router = express.Router();
 
@@ -58,6 +59,7 @@ router.get('/stock', authenticate, async (req, res) => {
           COALESCE(s.reserved_qty, 0) AS reserved_qty,
           COALESCE(s.damaged_qty, 0) AS damaged_qty,
           COALESCE(s.min_stock_level, p.default_min_stock) AS min_stock_level,
+          s.custom_fields,
           s.updated_at,
           l.code AS location_code, l.name AS location_name, l.type AS location_type, l.country,
           p.sku, p.name AS product_name, p.category, p.vehicle_model, p.compatible_models, p.unit, p.unit_cost, p.requires_serial
@@ -74,6 +76,7 @@ router.get('/stock', authenticate, async (req, res) => {
           s.id, s.location_id, s.product_id,
           s.available_qty, s.in_transit_qty, s.reserved_qty, s.damaged_qty,
           COALESCE(s.min_stock_level, p.default_min_stock) AS min_stock_level,
+          s.custom_fields,
           s.updated_at,
           l.code AS location_code, l.name AS location_name, l.type AS location_type, l.country,
           p.sku, p.name AS product_name, p.category, p.vehicle_model, p.compatible_models, p.unit, p.unit_cost, p.requires_serial
@@ -90,7 +93,7 @@ router.get('/stock', authenticate, async (req, res) => {
       ? rows.filter((r) => Number(r.available_qty) < Number(r.min_stock_level))
       : rows;
 
-    res.json({ stock: filtered });
+    res.json({ stock: attachCustomFields(filtered) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load stock', error: err.message });
   }
@@ -100,7 +103,7 @@ router.get('/stock', authenticate, async (req, res) => {
 router.post('/adjust', authenticate, requirePermission('mod:inventory', 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   const conn = await pool.getConnection();
   try {
-    const { location_id, product_id, qty_delta, min_stock_level, remarks, serial_numbers } = req.body;
+    const { location_id, product_id, qty_delta, min_stock_level, remarks, serial_numbers, custom_fields } = req.body;
     const targetLocId = isWarehouseScoped(req.user) ? req.user.location_id : Number(location_id);
 
     if (!targetLocId || !product_id) {
@@ -109,6 +112,13 @@ router.post('/adjust', authenticate, requirePermission('mod:inventory', 'owner',
 
     await conn.beginTransaction();
     await ensureStockRow(conn, targetLocId, Number(product_id));
+    const [existingStock] = await conn.query(
+      'SELECT custom_fields FROM inventory_stock WHERE location_id = ? AND product_id = ?',
+      [targetLocId, Number(product_id)]
+    );
+    const cfJson = custom_fields !== undefined
+      ? await prepareCustomFields('inventory_stock', custom_fields, existingStock[0]?.custom_fields, conn)
+      : existingStock[0]?.custom_fields;
 
     if (qty_delta !== undefined && Number(qty_delta) !== 0) {
       const delta = Number(qty_delta);
@@ -177,6 +187,13 @@ router.post('/adjust', authenticate, requirePermission('mod:inventory', 'owner',
       );
     }
 
+    if (custom_fields !== undefined) {
+      await conn.query(
+        'UPDATE inventory_stock SET custom_fields = ? WHERE location_id = ? AND product_id = ?',
+        [cfJson, targetLocId, Number(product_id)]
+      );
+    }
+
     await conn.commit();
     await recordAudit(req.user, 'STOCK_ADJUSTED', 'inventory_stock', Number(product_id), `Location ${targetLocId}, delta ${qty_delta || 0}`);
     if (qty_delta !== undefined && Number(qty_delta) !== 0) {
@@ -191,6 +208,9 @@ router.post('/adjust', authenticate, requirePermission('mod:inventory', 'owner',
     res.json({ message: 'Stock updated successfully' });
   } catch (err) {
     await conn.rollback();
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ message: err.message });
+    }
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: 'Duplicate chassis / serial number. Each vehicle must have a unique chassis number.' });
     }
@@ -240,7 +260,7 @@ router.get('/vehicles', authenticate, async (req, res) => {
       ORDER BY vu.updated_at DESC
     `, params);
 
-    res.json({ vehicles: rows });
+    res.json({ vehicles: attachCustomFields(rows) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load vehicles', error: err.message });
   }
@@ -252,18 +272,20 @@ router.post('/vehicles', authenticate, requirePermission('mod:inventory', 'owner
     if (isWarehouseScoped(req.user)) {
       return res.status(403).json({ message: 'Use Live Stock → + Add Opening Stock to register vehicles at your location' });
     }
-    const { product_id, chassis_no, engine_no, serial_no, current_location_id, status, notes } = req.body;
+    const { product_id, chassis_no, engine_no, serial_no, current_location_id, status, notes, custom_fields } = req.body;
     if (!product_id || !chassis_no || !current_location_id) {
       return res.status(400).json({ message: 'Product, chassis number, and location are required' });
     }
+    const cfJson = await prepareCustomFields('vehicle_units', custom_fields);
     const [result] = await pool.query(
-      `INSERT INTO vehicle_units (product_id, chassis_no, engine_no, serial_no, current_location_id, status, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [Number(product_id), chassis_no.trim(), engine_no || null, serial_no || null, Number(current_location_id), status || 'in_stock', notes || null]
+      `INSERT INTO vehicle_units (product_id, chassis_no, engine_no, serial_no, current_location_id, status, notes, custom_fields)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [Number(product_id), chassis_no.trim(), engine_no || null, serial_no || null, Number(current_location_id), status || 'in_stock', notes || null, cfJson]
     );
     await recordAudit(req.user, 'VEHICLE_UNIT_CREATED', 'vehicle_unit', result.insertId, `Chassis ${chassis_no}`);
     res.status(201).json({ id: result.insertId, message: 'Vehicle unit registered' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: `Chassis number "${req.body.chassis_no}" already exists.` });
     }
@@ -275,10 +297,19 @@ router.post('/vehicles', authenticate, requirePermission('mod:inventory', 'owner
 router.patch('/vehicles/:id', authenticate, requirePermission('mod:inventory', 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { chassis_no, status, notes, engine_no, serial_no } = req.body;
+    const { chassis_no, status, notes, engine_no, serial_no, custom_fields } = req.body;
     const scopedLocId = isWarehouseScoped(req.user) ? req.user.location_id : null;
     if (chassis_no !== undefined && !String(chassis_no).trim()) {
       return res.status(400).json({ message: 'Chassis number cannot be empty' });
+    }
+
+    let cfClause = '';
+    const extraParams = [];
+    if (custom_fields !== undefined) {
+      const [existing] = await pool.query('SELECT custom_fields FROM vehicle_units WHERE id = ?', [id]);
+      const cfJson = await prepareCustomFields('vehicle_units', custom_fields, existing[0]?.custom_fields);
+      cfClause = ', custom_fields = ?';
+      extraParams.push(cfJson);
     }
 
     const [result] = await pool.query(
@@ -287,7 +318,7 @@ router.patch('/vehicles/:id', authenticate, requirePermission('mod:inventory', '
            status = COALESCE(?, status),
            notes = COALESCE(?, notes),
            engine_no = COALESCE(?, engine_no),
-           serial_no = COALESCE(?, serial_no)
+           serial_no = COALESCE(?, serial_no)${cfClause}
        WHERE id = ?${scopedLocId ? ' AND current_location_id = ?' : ''}`,
       [
         chassis_no !== undefined ? String(chassis_no).trim() : null,
@@ -295,6 +326,7 @@ router.patch('/vehicles/:id', authenticate, requirePermission('mod:inventory', '
         notes !== undefined ? (notes || null) : null,
         engine_no !== undefined ? (engine_no || null) : null,
         serial_no !== undefined ? (serial_no || null) : null,
+        ...extraParams,
         id,
         ...(scopedLocId ? [scopedLocId] : [])
       ]
@@ -305,6 +337,7 @@ router.patch('/vehicles/:id', authenticate, requirePermission('mod:inventory', '
     await recordAudit(req.user, 'VEHICLE_UNIT_UPDATED', 'vehicle_unit', id, chassis_no ? `Chassis -> ${chassis_no}` : `Updated unit ${id}`);
     res.json({ message: 'Vehicle unit updated' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: `Chassis number "${req.body.chassis_no}" already exists.` });
     }

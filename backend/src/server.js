@@ -15,7 +15,7 @@ async function start() {
   }
 
   app.listen(PORT, () => {
-    console.log(`SK Gro Drill Backend running on http://localhost:${PORT}`);
+    console.log(`SK Geo Drill Backend running on http://localhost:${PORT}`);
   });
 }
 

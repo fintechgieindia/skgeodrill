@@ -40,7 +40,7 @@ app.use(cors({
 app.use(express.json({ limit: '5mb' }));
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'SK Gro Drill API', timestamp: new Date().toISOString() });
+  res.json({ status: 'ok', service: 'SK Geo Drill API', timestamp: new Date().toISOString() });
 });
 
 app.use('/api/auth', authRoutes);
@@ -68,7 +68,7 @@ if (fs.existsSync(frontendIndexPath)) {
   app.get('/', (req, res) => {
     res.json({
       status: 'ok',
-      service: 'SK Gro Drill Inventory API',
+      service: 'SK Geo Drill Inventory API',
       health: '/api/health'
     });
   });

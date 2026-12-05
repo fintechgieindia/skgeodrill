@@ -59,6 +59,7 @@ export const MODULE_GROUPS = [
       { key: 'mod:settings_locations', label: 'Warehouses & Mining Areas', to: '/settings/locations' },
       { key: 'mod:settings_users', label: 'Users, Roles & Permissions', to: '/settings/users' },
       { key: 'mod:settings_rules', label: 'Product & Transfer Rules', to: '/settings/rules' },
+      { key: 'mod:settings_custom_fields', label: 'Custom Fields', to: '/settings/custom-fields' },
       { key: 'mod:settings_smtp', label: 'SMTP / Email Settings', to: '/settings/smtp' },
       { key: 'mod:settings_notifications', label: 'Notification Templates', to: '/settings/notifications' },
       { key: 'mod:settings_expense_categories', label: 'Expense Categories', to: '/settings/expense-categories' },

@@ -58,27 +58,40 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function formatBodyLinesHtml(bodyText) {
+  return String(bodyText || '')
+    .split('\n')
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return '<div style="height:10px;"></div>';
+      const colonIdx = line.indexOf(':');
+      if (colonIdx > 0 && colonIdx < 32 && !/^https?:/i.test(trimmed)) {
+        const label = escapeHtml(line.slice(0, colonIdx).trim());
+        const val = escapeHtml(line.slice(colonIdx + 1).trim());
+        if (val) {
+          return `<div style="margin:3px 0;color:#1e293b;"><strong style="color:#0f172a;">${label}:</strong> ${val}</div>`;
+        }
+      }
+      return `<div style="margin:3px 0;color:#1e293b;">${escapeHtml(line)}</div>`;
+    })
+    .join('');
+}
+
 function buildNotificationHtml({ company, subject, bodyText }) {
-  const brand = escapeHtml(company?.company_name || 'SK Gro Drill');
+  const brand = escapeHtml(company?.company_name || 'SK Geo Drill');
   const tagline = escapeHtml(company?.tagline || 'Vehicle & Export ERP');
-  const headerBg = company?.sidebar_color || '#0F172A';
-  const safeSubject = escapeHtml(subject);
-  const safeBody = escapeHtml(bodyText).replace(/\n/g, '<br/>');
+  const accentColor = escapeHtml(company?.sidebar_accent_color || '#2563EB');
+  const formattedBody = formatBodyLinesHtml(bodyText);
 
   return `
-    <div style="font-family:Arial,Helvetica,sans-serif;background:#f8fafc;padding:24px;color:#0f172a;">
-      <div style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
-        <div style="background:${escapeHtml(headerBg)};color:#ffffff;padding:18px 24px;">
-          <div style="font-size:16px;font-weight:700;">${brand}</div>
-          <div style="font-size:12px;opacity:0.8;margin-top:2px;">${tagline}</div>
-        </div>
-        <div style="padding:22px 24px;">
-          <div style="font-size:15px;font-weight:700;color:#0f172a;margin-bottom:14px;">${safeSubject}</div>
-          <div style="font-size:13px;line-height:1.65;color:#334155;">${safeBody}</div>
-        </div>
-        <div style="background:#f1f5f9;padding:12px 24px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;">
-          Automated notification from ${brand} Inventory ERP
-        </div>
+    <div style="font-family:Arial,Helvetica,sans-serif;background:#ffffff;color:#1e293b;font-size:14px;line-height:1.65;padding:8px 4px;">
+      <div style="padding-bottom:10px;margin-bottom:16px;border-bottom:2px solid ${accentColor};">
+        <span style="font-size:16px;font-weight:700;color:#0f172a;">${brand}</span>
+        <span style="font-size:12px;color:#64748b;margin-left:8px;">— ${tagline}</span>
+      </div>
+
+      <div style="margin-bottom:8px;">
+        ${formattedBody}
       </div>
     </div>
   `;
@@ -100,7 +113,7 @@ async function sendMail({ to, subject, text, html, replyTo }) {
     throw new Error('SMTP email sending is disabled in Settings.');
   }
   const transporter = createTransporter(cfg);
-  const fromName = cfg.from_name || 'SK Gro Drill ERP';
+  const fromName = cfg.from_name || 'SK Geo Drill ERP';
   const fromEmail = cfg.from_email || cfg.username;
   if (!fromEmail) {
     throw new Error('From Email is not configured in SMTP Settings.');
@@ -132,7 +145,7 @@ function triggerNotification(templateKey, vars = {}, extraRecipients = []) {
       const tpl = tplRows[0];
 
       const [coRows] = await pool.query('SELECT company_name, tagline, sidebar_color, email FROM company_settings WHERE id = 1 LIMIT 1');
-      const company = coRows[0] || { company_name: 'SK Gro Drill', tagline: 'Vehicle & Export ERP', sidebar_color: '#0F172A', email: '' };
+      const company = coRows[0] || { company_name: 'SK Geo Drill', tagline: 'Vehicle & Export ERP', sidebar_color: '#0F172A', email: '' };
 
       let adminEmails = [];
       if (tpl.notify_admin !== 0) {
@@ -154,7 +167,7 @@ function triggerNotification(templateKey, vars = {}, extraRecipients = []) {
       ])];
       if (!recipients.length) return;
 
-      const mergedVars = { company_name: company.company_name || 'SK Gro Drill', ...vars };
+      const mergedVars = { company_name: company.company_name || 'SK Geo Drill', ...vars };
       const subject = renderTemplate(tpl.subject, mergedVars);
       const text = renderTemplate(tpl.body, mergedVars);
       const html = buildNotificationHtml({ company, subject, bodyText: text });

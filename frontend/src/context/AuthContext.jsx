@@ -8,7 +8,7 @@ if (import.meta.hot) {
 }
 
 const DEFAULT_COMPANY = {
-  company_name: 'SK Gro Drill',
+  company_name: 'SK Geo Drill',
   short_name: 'SK',
   tagline: 'Vehicle & Export ERP',
   logo_data: null,
@@ -99,7 +99,7 @@ export function AuthProvider({ children }) {
     } catch {
       // ignore storage quota errors for large logos
     }
-    const brandName = merged.company_name || 'SK Gro Drill';
+    const brandName = merged.company_name || 'SK Geo Drill';
     const sub = merged.tagline || 'Global Vehicle & Parts Export Management';
     document.title = `${brandName} — ${sub}`;
     return merged;

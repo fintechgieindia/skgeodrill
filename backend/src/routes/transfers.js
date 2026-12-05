@@ -4,6 +4,7 @@ const { authenticate, requirePermission, isWarehouseScoped } = require('../middl
 const { generateNextCode, getSetting, ensureStockRow, logStockMovement } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
 const { notifyTransfer } = require('../utils/mailer');
+const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
 
 const router = express.Router();
 
@@ -167,7 +168,7 @@ router.get('/', authenticate, async (req, res) => {
       }
     }
 
-    res.json({ transfers });
+    res.json({ transfers: attachCustomFields(transfers) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load transfers', error: err.message });
   }
@@ -265,7 +266,7 @@ router.post('/', authenticate, async (req, res) => {
       dispatch_date, expected_arrival_date, transport_mode,
       tracking_number, container_or_awb, request_id,
       target_vehicle_unit_id, target_vehicle_product_id,
-      notes, items
+      notes, items, custom_fields
     } = req.body;
 
     if (!transfer_type || !to_location_id || !Array.isArray(items) || !items.length) {
@@ -338,11 +339,12 @@ router.post('/', authenticate, async (req, res) => {
       }
     }
 
+    const cfJson = await prepareCustomFields('transfers', custom_fields, null, conn);
     const initialStatus = needsApproval ? 'pending_approval' : (twoStepReceive ? 'in_transit' : 'received');
 
     const [trRes] = await conn.query(
-      `INSERT INTO transfers (transfer_number, transfer_type, from_location_id, to_location_id, status, dispatch_date, expected_arrival_date, received_date, transport_mode, tracking_number, container_or_awb, request_id, target_vehicle_unit_id, target_vehicle_product_id, notes, created_by, received_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transfers (transfer_number, transfer_type, from_location_id, to_location_id, status, dispatch_date, expected_arrival_date, received_date, transport_mode, tracking_number, container_or_awb, request_id, target_vehicle_unit_id, target_vehicle_product_id, notes, custom_fields, created_by, received_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         transferNumber,
         transfer_type,
@@ -359,6 +361,7 @@ router.post('/', authenticate, async (req, res) => {
         targetVehUnitId,
         targetVehProdId,
         notes || null,
+        cfJson,
         req.user.id,
         initialStatus === 'received' ? req.user.id : null
       ]
@@ -416,9 +419,53 @@ router.post('/', authenticate, async (req, res) => {
     res.status(201).json({ id: transferId, transfer_number: transferNumber, status: initialStatus, message: `Dispatch created (${initialStatus})` });
   } catch (err) {
     await conn.rollback();
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to create transfer', error: err.message });
   } finally {
     conn.release();
+  }
+});
+
+/**
+ * Edit transfer metadata & custom fields (expected arrival, transport mode, tracking, container ref, notes, custom_fields).
+ */
+router.put('/:id', authenticate, async (req, res) => {
+  try {
+    const transferId = Number(req.params.id);
+    const [rows] = await pool.query('SELECT * FROM transfers WHERE id = ?', [transferId]);
+    if (!rows.length) return res.status(404).json({ message: 'Transfer not found' });
+    const tr = rows[0];
+    if (isWarehouseScoped(req.user) && Number(tr.from_location_id) !== Number(req.user.location_id)) {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+    if (tr.status === 'cancelled') {
+      return res.status(400).json({ message: 'Cancelled shipments cannot be edited.' });
+    }
+
+    const { expected_arrival_date, transport_mode, tracking_number, container_or_awb, notes, custom_fields } = req.body;
+    const cfJson = custom_fields !== undefined
+      ? await prepareCustomFields('transfers', custom_fields, tr.custom_fields)
+      : tr.custom_fields;
+
+    await pool.query(
+      `UPDATE transfers
+       SET expected_arrival_date = ?, transport_mode = ?, tracking_number = ?, container_or_awb = ?, notes = ?, custom_fields = ?
+       WHERE id = ?`,
+      [
+        expected_arrival_date || null,
+        transport_mode || tr.transport_mode,
+        tracking_number ?? null,
+        container_or_awb ?? null,
+        notes ?? null,
+        cfJson,
+        transferId
+      ]
+    );
+    await recordAudit(req.user, 'TRANSFER_UPDATED', 'transfer', transferId, `Updated details for ${tr.transfer_number}`);
+    res.json({ message: 'Shipment updated' });
+  } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
+    res.status(500).json({ message: 'Failed to update transfer', error: err.message });
   }
 });
 

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import Modal from '../components/Modal';
 import { QuickExpenseCategoryModal } from '../components/QuickAddModals';
 import { formatDate } from '../utils/format';
+import { useCustomFields, CustomFieldInputs, formatCustomFieldValue } from '../components/CustomFields';
 
 const formatAmount = (amount) => Number(amount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
@@ -19,13 +20,15 @@ const createEmptyExpense = () => ({
   exchange_rate_to_inr: 1,
   vendor_or_payee: '',
   invoice_ref: '',
-  notes: ''
+  notes: '',
+  custom_fields: {}
 });
 
 export default function ExpensesPage({ scope }) {
   const isPurchase = scope === 'purchase';
   const { isWarehouseManager, isOwner, isIndiaManager, user, hasModule } = useAuth();
   const canManageEntries = isOwner || isIndiaManager || hasModule(isPurchase ? 'mod:expenses_purchase' : 'mod:expenses_export');
+  const { fields: customFields, tableFields } = useCustomFields('expenses');
   const [expenses, setExpenses] = useState([]);
   const [categories, setCategories] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -80,7 +83,8 @@ export default function ExpensesPage({ scope }) {
       exchange_rate_to_inr: 1,
       vendor_or_payee: ex.vendor_or_payee || '',
       invoice_ref: ex.invoice_ref || '',
-      notes: ex.notes || ''
+      notes: ex.notes || '',
+      custom_fields: ex.custom_fields || {}
     });
     setOpenAdd(true);
   };
@@ -169,6 +173,9 @@ export default function ExpensesPage({ scope }) {
                 <th className="px-4 py-3">Linked PO / Shipment</th>
                 <th className="px-4 py-3">Vendor / Invoice</th>
                 <th className="px-4 py-3 text-right">Amount</th>
+                {tableFields.map((f) => (
+                  <th key={f.id} className="px-4 py-3">{f.label}</th>
+                ))}
                 {canManageEntries && <th className="px-4 py-3 text-right">Actions</th>}
               </tr>
             </thead>
@@ -186,6 +193,9 @@ export default function ExpensesPage({ scope }) {
                     <div className="text-[11px] text-slate-400">{ex.invoice_ref}</div>
                   </td>
                   <td className="px-4 py-3 text-right font-bold text-slate-900">{formatAmount(ex.amount_inr)}</td>
+                  {tableFields.map((f) => (
+                    <td key={f.id} className="px-4 py-3 text-slate-600">{formatCustomFieldValue(f, ex.custom_fields)}</td>
+                  ))}
                   {canManageEntries && (
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
@@ -314,6 +324,11 @@ export default function ExpensesPage({ scope }) {
               />
             </div>
           </div>
+          <CustomFieldInputs
+            fields={customFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => { setOpenAdd(false); setEditingId(null); }} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">{editingId ? 'Update Expense' : 'Save Expense'}</button>

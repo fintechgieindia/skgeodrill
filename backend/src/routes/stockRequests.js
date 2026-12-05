@@ -4,6 +4,7 @@ const { authenticate, requirePermission, isWarehouseScoped } = require('../middl
 const { generateNextCode, getSetting } = require('../utils/helpers');
 const { recordAudit } = require('../middleware/audit');
 const { notifyStockRequest } = require('../utils/mailer');
+const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
 
 const router = express.Router();
 
@@ -54,7 +55,7 @@ router.get('/', authenticate, async (req, res) => {
       }
     }
 
-    res.json({ requests });
+    res.json({ requests: attachCustomFields(requests) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load stock requests', error: err.message });
   }
@@ -63,12 +64,14 @@ router.get('/', authenticate, async (req, res) => {
 router.post('/', authenticate, requirePermission(['mod:stock_requests', 'mod:transfers_exports'], 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
   const conn = await pool.getConnection();
   try {
-    const { requesting_location_id, target_source_location_id, priority, needed_by, notes, items } = req.body;
+    const { requesting_location_id, target_source_location_id, priority, needed_by, notes, items, custom_fields } = req.body;
     const reqLocId = isWarehouseScoped(req.user) ? req.user.location_id : Number(requesting_location_id);
 
     if (!reqLocId || !Array.isArray(items) || !items.length) {
       return res.status(400).json({ message: 'Requesting location and at least one item are required' });
     }
+
+    const cfJson = await prepareCustomFields('stock_requests', custom_fields, null, conn);
 
     let sourceLocId = target_source_location_id ? Number(target_source_location_id) : null;
     if (!sourceLocId) {
@@ -81,9 +84,9 @@ router.post('/', authenticate, requirePermission(['mod:stock_requests', 'mod:tra
 
     await conn.beginTransaction();
     const [srRes] = await conn.query(
-      `INSERT INTO stock_requests (request_number, requesting_location_id, target_source_location_id, status, priority, needed_by, notes, requested_by)
-       VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)`,
-      [requestNumber, reqLocId, sourceLocId, priority || 'normal', needed_by || null, notes || null, req.user.id]
+      `INSERT INTO stock_requests (request_number, requesting_location_id, target_source_location_id, status, priority, needed_by, notes, custom_fields, requested_by)
+       VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
+      [requestNumber, reqLocId, sourceLocId, priority || 'normal', needed_by || null, notes || null, cfJson, req.user.id]
     );
 
     const requestId = srRes.insertId;
@@ -100,7 +103,62 @@ router.post('/', authenticate, requirePermission(['mod:stock_requests', 'mod:tra
     res.status(201).json({ id: requestId, request_number: requestNumber, message: 'Stock request submitted' });
   } catch (err) {
     await conn.rollback();
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to create stock request', error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+router.put('/:id', authenticate, requirePermission(['mod:stock_requests', 'mod:transfers_exports'], 'owner', 'india_manager', 'warehouse_manager'), async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const id = Number(req.params.id);
+    const [existingRows] = await conn.query('SELECT * FROM stock_requests WHERE id = ?', [id]);
+    if (!existingRows.length) return res.status(404).json({ message: 'Stock request not found' });
+
+    const existing = existingRows[0];
+    if (isWarehouseScoped(req.user) && existing.requesting_location_id !== req.user.location_id) {
+      return res.status(403).json({ message: 'Forbidden' });
+    }
+    if (existing.status !== 'pending') {
+      return res.status(400).json({ message: 'Only pending stock requests can be edited.' });
+    }
+
+    const { requesting_location_id, priority, needed_by, notes, items, custom_fields } = req.body;
+    const reqLocId = isWarehouseScoped(req.user)
+      ? req.user.location_id
+      : Number(requesting_location_id || existing.requesting_location_id);
+
+    if (!Array.isArray(items) || !items.length) {
+      return res.status(400).json({ message: 'At least one item is required' });
+    }
+
+    const cfJson = custom_fields !== undefined
+      ? await prepareCustomFields('stock_requests', custom_fields, existing.custom_fields, conn)
+      : existing.custom_fields;
+
+    await conn.beginTransaction();
+    await conn.query(
+      `UPDATE stock_requests
+       SET requesting_location_id = ?, priority = ?, needed_by = ?, notes = ?, custom_fields = ?
+       WHERE id = ?`,
+      [reqLocId, priority || existing.priority, needed_by || null, notes ?? null, cfJson, id]
+    );
+    await conn.query('DELETE FROM stock_request_items WHERE request_id = ?', [id]);
+    for (const item of items) {
+      await conn.query(
+        'INSERT INTO stock_request_items (request_id, product_id, requested_qty) VALUES (?, ?, ?)',
+        [id, Number(item.product_id), Number(item.requested_qty)]
+      );
+    }
+    await conn.commit();
+    await recordAudit(req.user, 'STOCK_REQUEST_UPDATED', 'stock_request', id, `Updated ${existing.request_number}`);
+    res.json({ message: 'Stock request updated' });
+  } catch (err) {
+    await conn.rollback();
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
+    res.status(500).json({ message: 'Failed to update stock request', error: err.message });
   } finally {
     conn.release();
   }

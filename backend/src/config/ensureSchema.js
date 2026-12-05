@@ -147,7 +147,7 @@ async function ensureSchema() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS company_settings (
       id INT PRIMARY KEY DEFAULT 1,
-      company_name VARCHAR(150) NOT NULL DEFAULT 'SK Gro Drill',
+      company_name VARCHAR(150) NOT NULL DEFAULT 'SK Geo Drill',
       short_name VARCHAR(10) DEFAULT 'SK',
       tagline VARCHAR(150) DEFAULT 'Vehicle & Export ERP',
       logo_data MEDIUMTEXT DEFAULT NULL,
@@ -171,7 +171,7 @@ async function ensureSchema() {
   await safeAddColumn('company_settings', 'header_color', "VARCHAR(20) NOT NULL DEFAULT '#FFFFFF' AFTER sidebar_accent_color");
   await pool.query(`
     INSERT IGNORE INTO company_settings (id, company_name, short_name, tagline, country)
-    VALUES (1, 'SK Gro Drill', 'SK', 'Vehicle & Export ERP', 'India')
+    VALUES (1, 'SK Geo Drill', 'SK', 'Vehicle & Export ERP', 'India')
   `);
 
   await pool.query(`
@@ -345,6 +345,28 @@ async function ensureSchema() {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       tpl
     );
+  }
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS custom_field_definitions (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      module_key VARCHAR(60) NOT NULL,
+      field_key VARCHAR(80) NOT NULL,
+      label VARCHAR(120) NOT NULL,
+      field_type VARCHAR(30) NOT NULL DEFAULT 'text',
+      options_text TEXT DEFAULT NULL,
+      is_required TINYINT(1) NOT NULL DEFAULT 0,
+      show_in_table TINYINT(1) NOT NULL DEFAULT 1,
+      show_in_export TINYINT(1) NOT NULL DEFAULT 1,
+      sort_order INT NOT NULL DEFAULT 0,
+      is_active TINYINT(1) NOT NULL DEFAULT 1,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_module_field (module_key, field_key)
+    )
+  `);
+
+  for (const tbl of ['products', 'vehicle_units', 'suppliers', 'purchase_orders', 'transfers', 'stock_requests', 'expenses', 'locations', 'users', 'expense_categories', 'inventory_stock']) {
+    await safeAddColumn(tbl, 'custom_fields', 'LONGTEXT DEFAULT NULL');
   }
 }
 

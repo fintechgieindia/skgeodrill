@@ -5,7 +5,7 @@ import {
   ShoppingCart, Building2, Ship, Pickaxe, ArrowLeftRight, Clock,
   Receipt, DollarSign, TrendingUp, BarChart3, MapPin,
   Users, Sliders, Tag, History, LogOut, Menu, X, ChevronDown, ChevronRight, ShieldCheck, Truck,
-  UserCircle2, Eye, EyeOff, KeyRound, Check, Mail, Palette, BellRing
+  UserCircle2, Eye, EyeOff, KeyRound, Check, Mail, Palette, BellRing, ListPlus
 } from 'lucide-react';
 import api from '../api/client';
 import Modal from '../components/Modal';
@@ -116,6 +116,7 @@ export default function MainLayout() {
         { modKey: 'mod:settings_locations', to: '/settings/locations', label: 'Warehouses & Mining Areas', icon: MapPin },
         { modKey: 'mod:settings_users', to: '/settings/users', label: 'Users, Roles & Permissions', icon: Users },
         { modKey: 'mod:settings_rules', to: '/settings/rules', label: 'Product & Transfer Rules', icon: Sliders },
+        { modKey: 'mod:settings_custom_fields', to: '/settings/custom-fields', label: 'Custom Fields', icon: ListPlus },
         { modKey: 'mod:settings_smtp', to: '/settings/smtp', label: 'SMTP / Email Settings', icon: Mail },
         { modKey: 'mod:settings_notifications', to: '/settings/notifications', label: 'Notification Templates', icon: BellRing },
         { modKey: 'mod:settings_expense_categories', to: '/settings/expense-categories', label: 'Expense Categories', icon: Tag },
@@ -248,7 +249,7 @@ export default function MainLayout() {
           )}
           <div className="min-w-0">
             <div className={`font-bold text-sm tracking-wide truncate ${sidebarIsLight ? 'text-slate-900' : 'text-white'}`}>
-              {company?.company_name || 'SK Gro Drill'}
+              {company?.company_name || 'SK Geo Drill'}
             </div>
             <div className={`text-[11px] truncate ${sidebarIsLight ? 'text-slate-500' : 'text-slate-400'}`}>
               {company?.tagline || 'Vehicle & Export ERP'}

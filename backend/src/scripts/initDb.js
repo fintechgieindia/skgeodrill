@@ -77,7 +77,7 @@ async function initDb() {
   const passwordHash = await bcrypt.hash('123456', 10);
   await connection.query(`
     INSERT INTO users (name, email, password_hash, role_id, location_id, phone) VALUES
-    ('SK Gro Drill Admin', 'admin@skgrodrill.com', ?, 1, 1, '+91-98400-00001')
+    ('SK Geo Drill Admin', 'admin@skgrodrill.com', ?, 1, 1, '+91-98400-00001')
   `, [passwordHash]);
 
   // 4. Seed System Settings
@@ -277,7 +277,7 @@ async function initDb() {
 
   await connection.query(`
     INSERT INTO audit_logs (user_id, user_name, action, entity_type, entity_id, details) VALUES
-    (1, 'SK Gro Drill Admin', 'SEED_INITIALIZED', 'system', 1, 'Initialized SK Gro Drill database with India Hub, 5 Warehouses, 2 Mining Areas and sample operations')
+    (1, 'SK Geo Drill Admin', 'SEED_INITIALIZED', 'system', 1, 'Initialized SK Geo Drill database with India Hub, 5 Warehouses, 2 Mining Areas and sample operations')
   `);
 
   console.log('Database initialized and seeded successfully!');

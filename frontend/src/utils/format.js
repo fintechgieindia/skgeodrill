@@ -145,9 +145,9 @@ export function downloadPDF({
   filename = 'export.pdf'
 }) {
   const co = getSavedCompany();
-  const brandName = co.company_name || 'SK Gro Drill';
+  const brandName = co.company_name || 'SK Geo Drill';
   const resolvedTitle = title
-    ? title.replace(/^SK Gro Drill\b/i, brandName)
+    ? title.replace(/^SK (Gro|Geo) Drill\b/i, brandName)
     : `${brandName} Report`;
   const isWide = columns.length > 11;
   const orientation = columns.length > 6 ? 'landscape' : 'portrait';
@@ -239,7 +239,7 @@ function formatPdfMoney(value, currency = 'INR') {
 export function downloadPOInvoicePDF(po) {
   if (!po) return;
   const co = getSavedCompany();
-  const brandName = co.company_name || 'SK Gro Drill';
+  const brandName = co.company_name || 'SK Geo Drill';
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const currency = po.currency || 'INR';
   const items = po.items || [];

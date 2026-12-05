@@ -5,6 +5,7 @@ const { authenticate, requireRoles, requirePermission } = require('../middleware
 const { recordAudit } = require('../middleware/audit');
 const { buildPartialUpdate } = require('../utils/helpers');
 const { createTransporter, renderTemplate, buildNotificationHtml } = require('../utils/mailer');
+const { CUSTOM_FIELD_MODULES, CUSTOM_FIELD_TYPES, prepareCustomFields, attachCustomFields } = require('../utils/customFields');
 
 const router = express.Router();
 
@@ -176,7 +177,7 @@ router.get('/locations', authenticate, async (req, res) => {
       ${activeOnly ? 'WHERE is_active = 1' : ''}
       ORDER BY FIELD(type, 'india_hub', 'warehouse', 'mining_area'), id
     `);
-    res.json({ locations: rows });
+    res.json({ locations: attachCustomFields(rows) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load locations', error: err.message });
   }
@@ -184,18 +185,20 @@ router.get('/locations', authenticate, async (req, res) => {
 
 router.post('/locations', authenticate, requirePermission('mod:settings_locations', 'owner'), async (req, res) => {
   try {
-    const { code, name, type, country, city, address, currency, manager_name, phone } = req.body;
+    const { code, name, type, country, city, address, currency, manager_name, phone, custom_fields } = req.body;
     if (!code || !name || !type) {
       return res.status(400).json({ message: 'Code, name, and type are required' });
     }
+    const cfJson = await prepareCustomFields('locations', custom_fields);
     const [result] = await pool.query(
-      `INSERT INTO locations (code, name, type, country, city, address, currency, manager_name, phone)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [code.trim().toUpperCase(), name.trim(), type, country || 'India', city || null, address || null, currency || 'USD', manager_name || null, phone || null]
+      `INSERT INTO locations (code, name, type, country, city, address, currency, manager_name, phone, custom_fields)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [code.trim().toUpperCase(), name.trim(), type, country || 'India', city || null, address || null, currency || 'USD', manager_name || null, phone || null, cfJson]
     );
     await recordAudit(req.user, 'LOCATION_CREATED', 'location', result.insertId, `${code} - ${name}`);
     res.status(201).json({ id: result.insertId, message: 'Location created' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: `Location code "${req.body.code}" already exists. Use a unique code.` });
     }
@@ -208,6 +211,7 @@ router.post('/locations', authenticate, requirePermission('mod:settings_location
 
 router.put('/locations/:id', authenticate, requirePermission('mod:settings_locations', 'owner'), async (req, res) => {
   try {
+    const id = Number(req.params.id);
     const { clauses, values } = buildPartialUpdate(req.body, {
       name: 'string',
       type: 'string',
@@ -219,13 +223,20 @@ router.put('/locations/:id', authenticate, requirePermission('mod:settings_locat
       phone: 'nullable',
       is_active: 'bool'
     });
+    if (req.body.custom_fields !== undefined) {
+      const [existing] = await pool.query('SELECT custom_fields FROM locations WHERE id = ?', [id]);
+      const cfJson = await prepareCustomFields('locations', req.body.custom_fields, existing[0]?.custom_fields);
+      clauses.push('`custom_fields` = ?');
+      values.push(cfJson);
+    }
     if (!clauses.length) {
       return res.status(400).json({ message: 'No fields provided to update' });
     }
-    values.push(Number(req.params.id));
+    values.push(id);
     await pool.query(`UPDATE locations SET ${clauses.join(', ')} WHERE id = ?`, values);
     res.json({ message: 'Location updated' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to update location', error: err.message });
   }
 });
@@ -327,7 +338,7 @@ router.put('/roles/:id', authenticate, requirePermission('mod:settings_users', '
 router.get('/users', authenticate, requirePermission('mod:settings_users', 'owner'), async (req, res) => {
   try {
     const [rows] = await pool.query(`
-      SELECT u.id, u.name, u.email, u.role_id, u.location_id, u.phone, u.is_active, u.last_login_at, u.created_at,
+      SELECT u.id, u.name, u.email, u.role_id, u.location_id, u.phone, u.is_active, u.last_login_at, u.created_at, u.custom_fields,
              r.code AS role_code, r.name AS role_name,
              l.name AS location_name, l.code AS location_code
       FROM users u
@@ -335,7 +346,7 @@ router.get('/users', authenticate, requirePermission('mod:settings_users', 'owne
       LEFT JOIN locations l ON u.location_id = l.id
       ORDER BY u.id
     `);
-    res.json({ users: rows });
+    res.json({ users: attachCustomFields(rows) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load users', error: err.message });
   }
@@ -343,7 +354,7 @@ router.get('/users', authenticate, requirePermission('mod:settings_users', 'owne
 
 router.post('/users', authenticate, requirePermission('mod:settings_users', 'owner'), async (req, res) => {
   try {
-    const { name, email, password, role_id, location_id, phone } = req.body;
+    const { name, email, password, role_id, location_id, phone, custom_fields } = req.body;
     if (!name || !email || !password || !role_id) {
       return res.status(400).json({ message: 'Name, email, password, and role are required' });
     }
@@ -353,15 +364,19 @@ router.post('/users', authenticate, requirePermission('mod:settings_users', 'own
         return res.status(403).json({ message: 'Only Admin can create an Admin user.' });
       }
     }
+    const cfJson = await prepareCustomFields('users', custom_fields);
     const hash = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      `INSERT INTO users (name, email, password_hash, role_id, location_id, phone)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [name.trim(), email.trim().toLowerCase(), hash, Number(role_id), location_id ? Number(location_id) : null, phone || null]
+      `INSERT INTO users (name, email, password_hash, role_id, location_id, phone, custom_fields)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [name.trim(), email.trim().toLowerCase(), hash, Number(role_id), location_id ? Number(location_id) : null, phone || null, cfJson]
     );
     await recordAudit(req.user, 'USER_CREATED', 'user', result.insertId, `${email} (role_id=${role_id})`);
     res.status(201).json({ id: result.insertId, message: 'User created' });
   } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ message: err.message });
+    }
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: `Email "${req.body.email}" is already registered.` });
     }
@@ -372,9 +387,12 @@ router.post('/users', authenticate, requirePermission('mod:settings_users', 'own
 router.put('/users/:id', authenticate, requirePermission('mod:settings_users', 'owner'), async (req, res) => {
   try {
     const targetUserId = Number(req.params.id);
+    const [existingUsers] = await pool.query('SELECT u.custom_fields, r.code AS role_code FROM users u JOIN roles r ON u.role_id = r.id WHERE u.id = ?', [targetUserId]);
+    if (!existingUsers.length) {
+      return res.status(404).json({ message: 'User not found' });
+    }
     if (req.user.role_code !== 'owner') {
-      const [uRows] = await pool.query('SELECT r.code AS role_code FROM users u JOIN roles r ON u.role_id = r.id WHERE u.id = ?', [targetUserId]);
-      if (uRows[0]?.role_code === 'owner') {
+      if (existingUsers[0]?.role_code === 'owner') {
         return res.status(403).json({ message: 'Only Admin can modify an Admin account.' });
       }
       if (req.body.role_id) {
@@ -387,7 +405,7 @@ router.put('/users/:id', authenticate, requirePermission('mod:settings_users', '
     const { password, email } = req.body;
     if (password && password.length >= 6) {
       const hash = await bcrypt.hash(password, 10);
-      await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, Number(req.params.id)]);
+      await pool.query('UPDATE users SET password_hash = ? WHERE id = ?', [hash, targetUserId]);
     }
     const body = { ...req.body };
     if (email !== undefined && String(email).trim()) {
@@ -403,13 +421,21 @@ router.put('/users/:id', authenticate, requirePermission('mod:settings_users', '
       phone: 'nullable',
       is_active: 'bool'
     });
+    if (body.custom_fields !== undefined) {
+      const cfJson = await prepareCustomFields('users', body.custom_fields, existingUsers[0].custom_fields);
+      clauses.push('custom_fields = ?');
+      values.push(cfJson);
+    }
     if (clauses.length) {
-      values.push(Number(req.params.id));
+      values.push(targetUserId);
       await pool.query(`UPDATE users SET ${clauses.join(', ')} WHERE id = ?`, values);
     }
-    await recordAudit(req.user, 'USER_UPDATED', 'user', Number(req.params.id), `Updated user ${req.params.id}`);
+    await recordAudit(req.user, 'USER_UPDATED', 'user', targetUserId, `Updated user ${targetUserId}`);
     res.json({ message: 'User updated' });
   } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ message: err.message });
+    }
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: `Email "${req.body.email}" is already registered.` });
     }
@@ -457,7 +483,7 @@ router.delete('/roles/:id', authenticate, requirePermission('mod:settings_users'
 
 const DEFAULT_COMPANY = {
   id: 1,
-  company_name: 'SK Gro Drill',
+  company_name: 'SK Geo Drill',
   short_name: 'SK',
   tagline: 'Vehicle & Export ERP',
   logo_data: null,
@@ -644,7 +670,7 @@ router.put('/theme', authenticate, requirePermission('mod:settings_theme', 'owne
 
     await pool.query(
       `INSERT INTO company_settings (id, company_name, short_name, tagline, country, sidebar_color, sidebar_accent_color, header_color)
-       VALUES (1, 'SK Gro Drill', 'SK', 'Vehicle & Export ERP', 'India', ?, ?, ?)
+       VALUES (1, 'SK Geo Drill', 'SK', 'Vehicle & Export ERP', 'India', ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          sidebar_color = VALUES(sidebar_color),
          sidebar_accent_color = VALUES(sidebar_accent_color),
@@ -806,7 +832,7 @@ router.post('/smtp/test', authenticate, requirePermission('mod:settings_smtp', '
 
     if (test_to && String(test_to).trim()) {
       const [coRows] = await pool.query('SELECT company_name FROM company_settings WHERE id = 1 LIMIT 1');
-      const brand = coRows[0]?.company_name || 'SK Gro Drill';
+      const brand = coRows[0]?.company_name || 'SK Geo Drill';
       const senderEmail = cfg.from_email || cfg.username;
       if (!senderEmail) {
         return res.status(400).json({ message: 'From Email or SMTP Username is required to send a test email.' });
@@ -991,9 +1017,8 @@ router.post('/notifications/:id/test', authenticate, requirePermission('mod:sett
     if (!tplRows.length) return res.status(404).json({ message: 'Template not found' });
 
     const [coRows] = await pool.query('SELECT company_name, tagline, sidebar_color FROM company_settings WHERE id = 1 LIMIT 1');
-    const company = coRows[0] || { company_name: 'SK Gro Drill', tagline: 'Vehicle & Export ERP', sidebar_color: '#0F172A' };
-
-    const vars = { ...SAMPLE_TEMPLATE_VARS, company_name: company.company_name || 'SK Gro Drill' };
+    const company = coRows[0] || { company_name: 'SK Geo Drill', tagline: 'Vehicle & Export ERP', sidebar_color: '#0F172A' };
+    const vars = { ...SAMPLE_TEMPLATE_VARS, company_name: company.company_name || 'SK Geo Drill' };
     const renderedSubject = renderTemplate(subject || tplRows[0].subject, vars);
     const renderedBody = renderTemplate(body || tplRows[0].body, vars);
     const html = buildNotificationHtml({ company, subject: renderedSubject, bodyText: renderedBody });
@@ -1005,7 +1030,7 @@ router.post('/notifications/:id/test', authenticate, requirePermission('mod:sett
     }
 
     await transporter.sendMail({
-      from: `"${smtp.from_name || company.company_name || 'SK Gro Drill'}" <${senderEmail}>`,
+      from: `"${smtp.from_name || company.company_name || 'SK Geo Drill'}" <${senderEmail}>`,
       to: String(test_to).trim(),
       replyTo: smtp.reply_to || undefined,
       subject: renderedSubject,
@@ -1054,6 +1079,149 @@ router.get('/audit-logs', authenticate, requirePermission('mod:settings_audit_lo
     res.json({ logs: rows });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load audit logs', error: err.message });
+  }
+});
+
+// Dynamic Custom Field Definitions
+router.get('/custom-fields', authenticate, async (req, res) => {
+  try {
+    const { module, active_only } = req.query;
+    const params = [];
+    let where = 'WHERE 1=1';
+    if (module) {
+      where += ' AND module_key = ?';
+      params.push(String(module).trim());
+    }
+    if (active_only === 'true') {
+      where += ' AND is_active = 1';
+    }
+    const [rows] = await pool.query(
+      `SELECT * FROM custom_field_definitions ${where} ORDER BY module_key ASC, sort_order ASC, id ASC`,
+      params
+    );
+    res.json({ fields: rows });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to load custom fields', error: err.message });
+  }
+});
+
+router.post('/custom-fields', authenticate, requirePermission('mod:settings_custom_fields', 'owner'), async (req, res) => {
+  try {
+    const {
+      module_key,
+      label,
+      field_key,
+      field_type = 'text',
+      options_text,
+      is_required = false,
+      show_in_table = true,
+      show_in_export = true,
+      sort_order = 0,
+      is_active = true
+    } = req.body || {};
+
+    if (!CUSTOM_FIELD_MODULES.includes(module_key)) {
+      return res.status(400).json({ message: 'Valid module_key is required' });
+    }
+    if (!label || !String(label).trim()) {
+      return res.status(400).json({ message: 'Field label is required' });
+    }
+    const cleanType = CUSTOM_FIELD_TYPES.includes(field_type) ? field_type : 'text';
+    const cleanKey = (field_key || label)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 75);
+    if (!cleanKey) {
+      return res.status(400).json({ message: 'Valid field key/label is required' });
+    }
+    if (cleanType === 'select' && (!options_text || !String(options_text).trim())) {
+      return res.status(400).json({ message: 'Provide comma-separated dropdown options for Select type' });
+    }
+
+    const [result] = await pool.query(
+      `INSERT INTO custom_field_definitions
+       (module_key, field_key, label, field_type, options_text, is_required, show_in_table, show_in_export, sort_order, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        module_key,
+        cleanKey,
+        String(label).trim(),
+        cleanType,
+        options_text ? String(options_text).trim() : null,
+        is_required ? 1 : 0,
+        show_in_table ? 1 : 0,
+        show_in_export ? 1 : 0,
+        Number(sort_order || 0),
+        is_active ? 1 : 0
+      ]
+    );
+    const [rows] = await pool.query('SELECT * FROM custom_field_definitions WHERE id = ?', [result.insertId]);
+    await recordAudit(req.user, 'CUSTOM_FIELD_CREATED', 'custom_field', result.insertId, `${module_key}.${cleanKey} (${label})`);
+    res.status(201).json({ field: rows[0], message: 'Custom field added' });
+  } catch (err) {
+    if (err.code === 'ER_DUP_ENTRY') {
+      return res.status(400).json({ message: 'A custom field with this key already exists for this module.' });
+    }
+    res.status(500).json({ message: 'Failed to create custom field', error: err.message });
+  }
+});
+
+router.put('/custom-fields/:id', authenticate, requirePermission('mod:settings_custom_fields', 'owner'), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const {
+      label,
+      field_type,
+      options_text,
+      is_required,
+      show_in_table,
+      show_in_export,
+      sort_order,
+      is_active
+    } = req.body || {};
+    if (!label || !String(label).trim()) {
+      return res.status(400).json({ message: 'Field label is required' });
+    }
+    const cleanType = CUSTOM_FIELD_TYPES.includes(field_type) ? field_type : 'text';
+    if (cleanType === 'select' && (!options_text || !String(options_text).trim())) {
+      return res.status(400).json({ message: 'Provide comma-separated dropdown options for Select type' });
+    }
+    await pool.query(
+      `UPDATE custom_field_definitions
+       SET label = ?, field_type = ?, options_text = ?, is_required = ?, show_in_table = ?, show_in_export = ?, sort_order = ?, is_active = ?
+       WHERE id = ?`,
+      [
+        String(label).trim(),
+        cleanType,
+        options_text ? String(options_text).trim() : null,
+        is_required ? 1 : 0,
+        show_in_table ? 1 : 0,
+        show_in_export ? 1 : 0,
+        Number(sort_order || 0),
+        is_active ? 1 : 0,
+        id
+      ]
+    );
+    const [rows] = await pool.query('SELECT * FROM custom_field_definitions WHERE id = ?', [id]);
+    await recordAudit(req.user, 'CUSTOM_FIELD_UPDATED', 'custom_field', id, `Updated ${rows[0]?.module_key}.${rows[0]?.field_key}`);
+    res.json({ field: rows[0], message: 'Custom field updated' });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to update custom field', error: err.message });
+  }
+});
+
+router.delete('/custom-fields/:id', authenticate, requirePermission('mod:settings_custom_fields', 'owner'), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const [rows] = await pool.query('SELECT module_key, field_key, label FROM custom_field_definitions WHERE id = ?', [id]);
+    if (!rows.length) return res.status(404).json({ message: 'Custom field not found' });
+    await pool.query('DELETE FROM custom_field_definitions WHERE id = ?', [id]);
+    await recordAudit(req.user, 'CUSTOM_FIELD_DELETED', 'custom_field', id, `Deleted ${rows[0].module_key}.${rows[0].field_key}`);
+    res.json({ message: 'Custom field deleted' });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to delete custom field', error: err.message });
   }
 });
 

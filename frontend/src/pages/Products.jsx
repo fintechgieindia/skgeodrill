@@ -14,11 +14,12 @@ import {
   ManageProductUnitsModal
 } from '../components/QuickAddModals';
 import { formatCurrency, downloadCSV, downloadPDF, parseCSV } from '../utils/format';
+import { useCustomFields, CustomFieldInputs, formatCustomFieldValue, getCustomFieldExportObj } from '../components/CustomFields';
 
 const EMPTY = {
   sku: '', name: '', category: 'vehicle', vehicle_model: '', compatible_models: '',
   unit: 'unit', requires_serial: false, unit_cost: '', currency: 'INR', default_min_stock: 2,
-  description: '', opening_qty: '', opening_location_id: ''
+  description: '', opening_qty: '', opening_location_id: '', custom_fields: {}
 };
 
 const SAMPLE_CSV_ROWS = [
@@ -53,6 +54,7 @@ const SAMPLE_CSV_ROWS = [
 
 export default function Products() {
   const { refreshBadges } = useAuth();
+  const { fields: customFields, tableFields, exportFields } = useCustomFields('products');
   const [products, setProducts] = useState([]);
   const [allModels, setAllModels] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -122,13 +124,13 @@ export default function Products() {
   const openNew = () => {
     const hub = locations.find((l) => l.type === 'india_hub') || locations[0];
     setEditing(null);
-    setForm({ ...EMPTY, opening_location_id: hub ? String(hub.id) : '' });
+    setForm({ ...EMPTY, opening_location_id: hub ? String(hub.id) : '', custom_fields: {} });
     setModalOpen(true);
   };
 
   const openEdit = (p) => {
     setEditing(p);
-    setForm({ ...p, requires_serial: !!p.requires_serial });
+    setForm({ ...p, requires_serial: !!p.requires_serial, custom_fields: p.custom_fields || {} });
     setModalOpen(true);
   };
 
@@ -148,7 +150,7 @@ export default function Products() {
   };
 
   const handleDownloadSampleCSV = () => {
-    downloadCSV('sk_gro_drill_sample_products.csv', SAMPLE_CSV_ROWS);
+    downloadCSV('sk_geo_drill_sample_products.csv', SAMPLE_CSV_ROWS);
   };
 
   const handleExportCSV = () => {
@@ -164,17 +166,21 @@ export default function Products() {
       live_stock_qty: Number(p.total_stock_qty || 0),
       default_min_stock: p.default_min_stock,
       unit_cost: p.unit_cost,
-      currency: p.currency
+      currency: p.currency,
+      ...getCustomFieldExportObj(exportFields, p.custom_fields)
     }));
-    downloadCSV('sk_gro_drill_products.csv', rows);
+    downloadCSV('sk_geo_drill_products.csv', rows);
   };
 
   const handleExportPDF = () => {
     if (!products.length) return;
     downloadPDF({
-      title: 'SK Gro Drill — Product Catalog',
+      title: 'SK Geo Drill — Product Catalog',
       subtitle: `Generated on ${new Date().toLocaleDateString()} • Total Products: ${products.length}`,
-      columns: ['S.No', 'SKU', 'Product Name', 'Category', 'Model / Compatible', 'Unit', 'Live Stock', 'Min', 'Base Cost'],
+      columns: [
+        'S.No', 'SKU', 'Product Name', 'Category', 'Model / Compatible', 'Unit', 'Live Stock', 'Min', 'Base Cost',
+        ...exportFields.map((f) => f.label)
+      ],
       rows: products.map((p, idx) => [
         idx + 1,
         p.sku,
@@ -184,9 +190,10 @@ export default function Products() {
         p.unit,
         Number(p.total_stock_qty || 0),
         p.default_min_stock,
-        `${p.currency} ${Number(p.unit_cost || 0).toLocaleString('en-IN')}`
+        `${p.currency} ${Number(p.unit_cost || 0).toLocaleString('en-IN')}`,
+        ...exportFields.map((f) => formatCustomFieldValue(f, p.custom_fields))
       ]),
-      filename: 'sk_gro_drill_products.pdf'
+      filename: 'sk_geo_drill_products.pdf'
     });
   };
 
@@ -374,13 +381,16 @@ export default function Products() {
                 <th className="px-4 py-3 text-center">Live Stock</th>
                 <th className="px-4 py-3 text-center">Default Min</th>
                 <th className="px-4 py-3 text-right">Base Cost</th>
+                {tableFields.map((f) => (
+                  <th key={f.id} className="px-4 py-3">{f.label}</th>
+                ))}
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {products.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">No products match the selected filters.</td>
+                  <td colSpan={10 + tableFields.length} className="px-4 py-8 text-center text-slate-500">No products match the selected filters.</td>
                 </tr>
               ) : (
                 products.map((p, idx) => (
@@ -398,6 +408,9 @@ export default function Products() {
                     </td>
                     <td className="px-4 py-3 text-center">{p.default_min_stock}</td>
                     <td className="px-4 py-3 text-right font-semibold">{formatCurrency(p.unit_cost, p.currency)}</td>
+                    {tableFields.map((f) => (
+                      <td key={f.id} className="px-4 py-3 text-slate-600">{formatCustomFieldValue(f, p.custom_fields)}</td>
+                    ))}
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
                         <button type="button" onClick={() => openEdit(p)} title="Edit" className="p-1.5 rounded hover:bg-slate-100 text-slate-600">
@@ -551,6 +564,11 @@ export default function Products() {
               </div>
             )}
           </div>
+          <CustomFieldInputs
+            fields={customFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
             <button type="submit" className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg">Save Product</button>

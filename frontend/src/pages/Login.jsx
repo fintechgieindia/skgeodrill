@@ -41,7 +41,7 @@ export default function Login() {
               <Truck className="w-6 h-6 text-white" />
             </div>
           )}
-          <h1 className="text-xl font-bold text-slate-900">{company?.company_name || 'SK Gro Drill'}</h1>
+          <h1 className="text-xl font-bold text-slate-900">{company?.company_name || 'SK Geo Drill'}</h1>
           <p className="text-sm text-slate-500 mt-1">Sign In</p>
         </div>
 

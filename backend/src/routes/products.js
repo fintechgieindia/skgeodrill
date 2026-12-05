@@ -3,6 +3,7 @@ const pool = require('../config/db');
 const { authenticate, requirePermission } = require('../middleware/auth');
 const { recordAudit } = require('../middleware/audit');
 const { buildPartialUpdate, ensureStockRow, logStockMovement } = require('../utils/helpers');
+const { prepareCustomFields, attachCustomFields } = require('../utils/customFields');
 
 const router = express.Router();
 
@@ -182,7 +183,7 @@ router.get('/', authenticate, async (req, res) => {
       ${where}
       ORDER BY p.category, p.name
     `, params);
-    res.json({ products: rows });
+    res.json({ products: attachCustomFields(rows) });
   } catch (err) {
     res.status(500).json({ message: 'Failed to load products', error: err.message });
   }
@@ -301,6 +302,7 @@ router.post('/bulk-import', authenticate, requirePermission('mod:products', 'own
     });
   } catch (err) {
     await conn.rollback();
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Bulk import failed', error: err.message });
   } finally {
     conn.release();
@@ -313,17 +315,19 @@ router.post('/', authenticate, requirePermission('mod:products', 'owner', 'india
     const {
       sku, name, category, vehicle_model, compatible_models,
       unit, requires_serial, unit_cost, currency, default_min_stock, description,
-      opening_qty, opening_location_id
+      opening_qty, opening_location_id, custom_fields
     } = req.body;
 
     if (!sku || !name || !category) {
       return res.status(400).json({ message: 'SKU, name, and category are required' });
     }
 
+    const cfJson = await prepareCustomFields('products', custom_fields, null, conn);
+
     await conn.beginTransaction();
     const [result] = await conn.query(
-      `INSERT INTO products (sku, name, category, vehicle_model, compatible_models, unit, requires_serial, unit_cost, currency, default_min_stock, description)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO products (sku, name, category, vehicle_model, compatible_models, unit, requires_serial, unit_cost, currency, default_min_stock, description, custom_fields)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         sku.trim().toUpperCase(),
         name.trim(),
@@ -335,7 +339,8 @@ router.post('/', authenticate, requirePermission('mod:products', 'owner', 'india
         Number(unit_cost || 0),
         currency || 'INR',
         Number(default_min_stock ?? 2),
-        description || null
+        description || null,
+        cfJson
       ]
     );
 
@@ -361,6 +366,7 @@ router.post('/', authenticate, requirePermission('mod:products', 'owner', 'india
     res.status(201).json({ id: result.insertId, message: 'Product created' });
   } catch (err) {
     await conn.rollback();
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     if (err.code === 'ER_DUP_ENTRY') {
       return res.status(400).json({ message: `Product SKU "${req.body.sku}" already exists.` });
     }
@@ -372,6 +378,7 @@ router.post('/', authenticate, requirePermission('mod:products', 'owner', 'india
 
 router.put('/:id', authenticate, requirePermission('mod:products', 'owner', 'india_manager'), async (req, res) => {
   try {
+    const id = Number(req.params.id);
     const { clauses, values } = buildPartialUpdate(req.body, {
       sku: 'string',
       name: 'string',
@@ -386,14 +393,21 @@ router.put('/:id', authenticate, requirePermission('mod:products', 'owner', 'ind
       description: 'nullable',
       is_active: 'bool'
     });
+    if (req.body.custom_fields !== undefined) {
+      const [existing] = await pool.query('SELECT custom_fields FROM products WHERE id = ?', [id]);
+      const cfJson = await prepareCustomFields('products', req.body.custom_fields, existing[0]?.custom_fields);
+      clauses.push('`custom_fields` = ?');
+      values.push(cfJson);
+    }
     if (!clauses.length) {
       return res.status(400).json({ message: 'No fields provided to update' });
     }
-    values.push(Number(req.params.id));
+    values.push(id);
     await pool.query(`UPDATE products SET ${clauses.join(', ')} WHERE id = ?`, values);
-    await recordAudit(req.user, 'PRODUCT_UPDATED', 'product', Number(req.params.id), `Updated product ${req.params.id}`);
+    await recordAudit(req.user, 'PRODUCT_UPDATED', 'product', id, `Updated product ${id}`);
     res.json({ message: 'Product updated' });
   } catch (err) {
+    if (err.statusCode === 400) return res.status(400).json({ message: err.message });
     res.status(500).json({ message: 'Failed to update product', error: err.message });
   }
 });

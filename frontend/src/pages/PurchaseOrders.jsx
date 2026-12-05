@@ -6,6 +6,7 @@ import StatusBadge from '../components/StatusBadge';
 import Modal from '../components/Modal';
 import { QuickSupplierModal, QuickProductModal, GstRateSelect } from '../components/QuickAddModals';
 import { formatCurrency, formatDate, formatDateTime, downloadCSV, downloadPDF, downloadPOInvoicePDF } from '../utils/format';
+import { useCustomFields, CustomFieldInputs, CustomFieldBadges, formatCustomFieldValue, getCustomFieldExportObj } from '../components/CustomFields';
 
 const createEmptyForm = () => ({
   supplier_id: '',
@@ -13,6 +14,7 @@ const createEmptyForm = () => ({
   status: 'ordered',
   gst_percent: '18',
   notes: '',
+  custom_fields: {},
   items: [{ product_id: '', ordered_qty: 1, unit_cost: 0, gst_percent: '18' }]
 });
 
@@ -47,6 +49,7 @@ function getPoSummary(po) {
 
 export default function PurchaseOrders() {
   const { refreshBadges, company } = useAuth();
+  const { fields: customFields, tableFields, exportFields } = useCustomFields('purchase_orders');
   const [orders, setOrders] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [products, setProducts] = useState([]);
@@ -143,6 +146,7 @@ export default function PurchaseOrders() {
       status: po.status || 'ordered',
       gst_percent: uniqueRates.length === 1 ? uniqueRates[0] : 'mixed',
       notes: po.notes || '',
+      custom_fields: po.custom_fields || {},
       items: mappedItems
     });
     setOpenCreate(true);
@@ -273,7 +277,8 @@ export default function PurchaseOrders() {
       gst_amount: summary.gstAmt.toFixed(2),
       total_amount: summary.totalAmt.toFixed(2),
       received_amount: summary.receivedAmt.toFixed(2),
-      pending_amount: summary.pendingAmt.toFixed(2)
+      pending_amount: summary.pendingAmt.toFixed(2),
+      ...getCustomFieldExportObj(exportFields, po.custom_fields)
     };
   });
 
@@ -287,13 +292,17 @@ export default function PurchaseOrders() {
     const rows = buildExportRows();
     const fmtNum = (v) => Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     downloadPDF({
-      title: 'SK Gro Drill - Supplier Purchase Orders',
+      title: 'SK Geo Drill - Supplier Purchase Orders',
       subtitle: `Status: ${statusFilter ? statusFilter.replace(/_/g, ' ').toUpperCase() : 'ALL'} | Total POs: ${rows.length} | Generated: ${formatDateTime(new Date().toISOString())}`,
-      columns: ['S.No', 'PO Number', 'Status', 'Supplier', 'Order Date', 'Received Date', 'Ord', 'Rec', 'Pend', 'Curr', 'Subtotal', 'GST', 'Total Amt', 'Recv Amt', 'Pend Amt'],
-      rows: rows.map((r) => [
+      columns: [
+        'S.No', 'PO Number', 'Status', 'Supplier', 'Order Date', 'Received Date', 'Ord', 'Rec', 'Pend', 'Curr', 'Subtotal', 'GST', 'Total Amt', 'Recv Amt', 'Pend Amt',
+        ...exportFields.map((f) => f.label)
+      ],
+      rows: rows.map((r, idx) => [
         r.s_no, r.po_number, r.status, r.supplier, r.order_date, r.received_date,
         r.ordered_qty, r.received_qty, r.pending_qty, r.currency,
-        fmtNum(r.subtotal), `${fmtNum(r.gst_amount)} (${r.gst_percent})`, fmtNum(r.total_amount), fmtNum(r.received_amount), fmtNum(r.pending_amount)
+        fmtNum(r.subtotal), `${fmtNum(r.gst_amount)} (${r.gst_percent})`, fmtNum(r.total_amount), fmtNum(r.received_amount), fmtNum(r.pending_amount),
+        ...exportFields.map((f) => formatCustomFieldValue(f, filteredOrders[idx]?.custom_fields))
       ]),
       columnStyles: {
         0: { halign: 'center', cellWidth: 'wrap' },
@@ -455,6 +464,7 @@ export default function PurchaseOrders() {
                     </span>
                   )}
                 </div>
+                <CustomFieldBadges fields={tableFields} values={po.custom_fields} />
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
@@ -770,6 +780,12 @@ export default function PurchaseOrders() {
             />
           </div>
 
+          <CustomFieldInputs
+            fields={customFields}
+            values={form.custom_fields}
+            onChange={(cf) => setForm((prev) => ({ ...prev, custom_fields: cf }))}
+          />
+
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
             <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
               <input
@@ -960,7 +976,7 @@ export default function PurchaseOrders() {
                     />
                   )}
                   <div>
-                    <div className="text-lg font-bold tracking-tight uppercase">{company?.company_name || 'SK GRO DRILL'}</div>
+                    <div className="text-lg font-bold tracking-tight uppercase">{company?.company_name || 'SK GEO DRILL'}</div>
                     <div className="text-xs text-slate-300 mt-0.5">Purchase Order / Supplier Invoice</div>
                   </div>
                 </div>
@@ -990,7 +1006,7 @@ export default function PurchaseOrders() {
 
                 <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
                   <div className="font-bold text-blue-700 uppercase text-[11px]">Deliver To / Order Info</div>
-                  <div className="text-sm font-bold text-slate-900">{company?.company_name || 'SK Gro Drill'} — {invoicePo.destination_name}</div>
+                  <div className="text-sm font-bold text-slate-900">{company?.company_name || 'SK Geo Drill'} — {invoicePo.destination_name}</div>
                   {(invoicePo.destination_address || invoicePo.destination_city || invoicePo.destination_country) && (
                     <div className="text-slate-600">
                       {[invoicePo.destination_address, invoicePo.destination_city, invoicePo.destination_country].filter(Boolean).join(', ')}
